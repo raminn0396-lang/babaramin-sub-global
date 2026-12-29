@@ -90,7 +90,7 @@ public class StyleConfig {
     public CaptionPreset preset = CaptionPreset.WORD_GOLD;
     public QualityMode quality = QualityMode.HD_720;
 
-    public boolean syncWordReveal = true; // Only show words as spoken (never early!)
+    public boolean syncWordReveal = false; // Default: full-sentence movie subtitles (user can toggle word-by-word)
     public int customTextColor = Color.WHITE; // Used for presets that respect custom color
     public boolean useCustomColor = false;
     public float textSizeSp = 22f; // 14 .. 34

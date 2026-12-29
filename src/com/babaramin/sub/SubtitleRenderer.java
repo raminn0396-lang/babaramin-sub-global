@@ -166,9 +166,15 @@ public class SubtitleRenderer {
                 || style.preset == StyleConfig.CaptionPreset.RED_BADGE
                 || style.preset == StyleConfig.CaptionPreset.WORD_GOLD
                 || style.preset == StyleConfig.CaptionPreset.CYBER_PURPLE) {
-            if (localWord < 0.12f) {
-                float p = localWord / 0.12f;
-                scale = 0.93f + 0.07f * easeOutBack(p);
+            if (style.syncWordReveal) {
+                if (localWord < 0.12f) {
+                    float p = localWord / 0.12f;
+                    scale = 0.93f + 0.07f * easeOutBack(p);
+                }
+            } else if (localLine < 0.14f) {
+                float p = localLine / 0.14f;
+                alpha = Math.min(1f, p * 1.4f);
+                scale = 0.96f + 0.04f * easeOutBack(p);
             }
         }
 

@@ -45,6 +45,7 @@ public class SessionStore {
 
             if (style != null) {
                 JSONObject st = new JSONObject();
+                st.put("styleVer", 2);
                 st.put("font", style.font.name());
                 st.put("preset", style.preset.name());
                 st.put("quality", style.quality.name());
@@ -108,7 +109,8 @@ public class SessionStore {
                 try { styleOut.font = StyleConfig.FontChoice.valueOf(st.optString("font", styleOut.font.name())); } catch (Exception ignored) {}
                 try { styleOut.preset = StyleConfig.CaptionPreset.valueOf(st.optString("preset", styleOut.preset.name())); } catch (Exception ignored) {}
                 try { styleOut.quality = StyleConfig.QualityMode.valueOf(st.optString("quality", styleOut.quality.name())); } catch (Exception ignored) {}
-                styleOut.syncWordReveal = st.optBoolean("syncWordReveal", styleOut.syncWordReveal);
+                int ver = st.optInt("styleVer", 1);
+                styleOut.syncWordReveal = ver >= 2 ? st.optBoolean("syncWordReveal", false) : false;
                 styleOut.customTextColor = st.optInt("customTextColor", styleOut.customTextColor);
                 styleOut.useCustomColor = st.optBoolean("useCustomColor", styleOut.useCustomColor);
                 styleOut.textSizeSp = (float) st.optDouble("textSizeSp", styleOut.textSizeSp);

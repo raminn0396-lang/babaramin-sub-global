@@ -56,8 +56,8 @@ public class I18n {
         en.put("download", "Download");
         en.put("downloading", "Downloading...");
         en.put("about_title", "BabaRamin Sub");
-        en.put("sync_on", "Word-by-Word Sync: ON");
-        en.put("sync_off", "Word-by-Word Sync: OFF");
+        en.put("sync_on", "Word-by-Word Mode (CapCut)");
+        en.put("sync_off", "Movie Mode (Full Sentence)");
         en.put("size_label", "Text Size");
         en.put("pos_label", "Vertical Position");
         en.put("color_label", "Text Color");
@@ -98,8 +98,8 @@ public class I18n {
         fa.put("download", "دانلود");
         fa.put("downloading", "در حال دانلود...");
         fa.put("about_title", "زیرنویس بابا رامین");
-        fa.put("sync_on", "نمایش هم‌زمان با صدا: فعال");
-        fa.put("sync_off", "نمایش هم‌زمان با صدا: غیرفعال");
+        fa.put("sync_on", "حالت کلمه‌به‌کلمه (کپ‌کات)");
+        fa.put("sync_off", "حالت سینمایی (نمایش کامل جمله)");
         fa.put("size_label", "اندازه متن");
         fa.put("pos_label", "ارتفاع زیرنویس");
         fa.put("color_label", "رنگ متن");
@@ -140,8 +140,8 @@ public class I18n {
         ar.put("download", "تنزيل");
         ar.put("downloading", "جاري التنزيل...");
         ar.put("about_title", "ترجمة بابا رامين");
-        ar.put("sync_on", "مزامنة كلمة بكلمة: مفعل");
-        ar.put("sync_off", "مزامنة كلمة بكلمة: متوقف");
+        ar.put("sync_on", "وضع كلمة بكلمة");
+        ar.put("sync_off", "الوضع السينمائي (الجملة كاملة)");
         ar.put("size_label", "حجم الخط");
         ar.put("pos_label", "الموضع الرأسي");
         ar.put("color_label", "لون النص");
@@ -182,8 +182,8 @@ public class I18n {
         tr.put("download", "İndir");
         tr.put("downloading", "İndiriliyor...");
         tr.put("about_title", "BabaRamin Sub");
-        tr.put("sync_on", "Kelime Senkronizasyonu: AÇIK");
-        tr.put("sync_off", "Kelime Senkronizasyonu: KAPALI");
+        tr.put("sync_on", "Kelime Kelime Modu");
+        tr.put("sync_off", "Sinema Modu (Tam Cümle)");
         tr.put("size_label", "Yazı Boyutu");
         tr.put("pos_label", "Dikey Konum");
         tr.put("color_label", "Metin Rengi");
@@ -224,8 +224,8 @@ public class I18n {
         es.put("download", "Descargar");
         es.put("downloading", "Descargando...");
         es.put("about_title", "BabaRamin Sub");
-        es.put("sync_on", "Sincronización por palabra: SÍ");
-        es.put("sync_off", "Sincronización por palabra: NO");
+        es.put("sync_on", "Modo Palabra por Palabra");
+        es.put("sync_off", "Modo Cine (Frase Completa)");
         es.put("size_label", "Tamaño del Texto");
         es.put("pos_label", "Posición Vertical");
         es.put("color_label", "Color del Texto");
@@ -266,8 +266,8 @@ public class I18n {
         ru.put("download", "Скачать");
         ru.put("downloading", "Загрузка...");
         ru.put("about_title", "BabaRamin Sub");
-        ru.put("sync_on", "Синхронизация по словам: ВКЛ");
-        ru.put("sync_off", "Синхронизация по словам: ВЫКЛ");
+        ru.put("sync_on", "Режим по словам");
+        ru.put("sync_off", "Кинорежим (полная фраза)");
         ru.put("size_label", "Размер текста");
         ru.put("pos_label", "Позиция по вертикали");
         ru.put("color_label", "Цвет текста");

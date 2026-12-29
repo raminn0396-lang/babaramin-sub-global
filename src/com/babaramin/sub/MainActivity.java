@@ -925,16 +925,16 @@ public class MainActivity extends Activity {
         langPillBtn.setText(activeLp.flag + " " + activeLp.nativeName + " ▾");
         quotaInfoText.setText(I18n.t(this, "badge_free") + "  •  " + theme.label + "  •  " + activeLp.displayLabel());
 
-        if (style.syncWordReveal) {
-            btnSyncToggle.setText("●  " + I18n.t(this, "sync_on"));
+        if (!style.syncWordReveal) {
+            btnSyncToggle.setText("🎬  " + I18n.t(this, "sync_off"));
             btnSyncToggle.setTextColor(Color.parseColor("#06060C"));
             btnSyncToggle.setBackground(neonGradientBg(theme.accentStart, theme.accentEnd, 14));
             applyNeonShadow(btnSyncToggle, theme.accentStart, 6);
         } else {
-            btnSyncToggle.setText("○  " + I18n.t(this, "sync_off"));
+            btnSyncToggle.setText("⚡  " + I18n.t(this, "sync_on"));
             btnSyncToggle.setTextColor(theme.text);
-            btnSyncToggle.setBackground(neonOutlineBg(theme.card, theme.border, 14));
-            btnSyncToggle.setElevation(0);
+            btnSyncToggle.setBackground(neonOutlineBg(theme.card, theme.secondary, 14));
+            applyNeonShadow(btnSyncToggle, theme.secondary, 4);
         }
 
         for (Map.Entry<StyleConfig.CaptionPreset, View> e : presetCards.entrySet()) {
@@ -1549,7 +1549,7 @@ public class MainActivity extends Activity {
     private void showAboutDialog() {
         new AlertDialog.Builder(this)
                 .setTitle(I18n.t(this, "about_title"))
-                .setMessage("Version 1.5-global (Free & Unlimited • Open Source GPL-3.0)\n"
+                .setMessage("Version 1.6-global (Free & Unlimited • Open Source GPL-3.0)\n"
                         + "• Full sentence retention + smooth end-of-sentence hold\n"
                         + "• 4 Neon Studio Themes with glowing gradient controls\n"
                         + "• Fast single-pass RAM audio extraction + live progress\n"
