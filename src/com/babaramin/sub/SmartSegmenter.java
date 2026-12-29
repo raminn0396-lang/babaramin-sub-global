@@ -7,15 +7,18 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Pause-aware, Persian-grammar-aware phrase segmenter.
- * Keeps numbers+units ("48 ساعت") and prepositions+nouns ("توی بازار") together,
- * and breaks cleanly at natural speech pauses and punctuation.
+ * Sentence-aware, Persian-grammar-aware phrase segmenter.
+ * Keeps full natural sentences together on screen until completed (instead of chopping
+ * every 1-3 words on brief mid-sentence breaths), keeps numbers+units ("48 ساعت") and
+ * prepositions+nouns ("توی بازار") glued together, and holds each completed sentence
+ * briefly so it stays easy to read before transitioning to the next sentence.
  */
 public class SmartSegmenter {
     private static final Set<String> GLUE_WORDS = new HashSet<>(Arrays.asList(
             "به", "در", "از", "با", "برای", "توی", "تو", "رو", "را", "تا", "یا", "و",
             "این", "اون", "آن", "یه", "یک", "هم", "که", "خیلی", "فقط", "هر", "چه",
-            "مدت", "لحاظ", "درباره", "بدون", "روی", "زیر", "مثل", "حتی", "همین", "الان"
+            "مدت", "لحاظ", "درباره", "بدون", "روی", "زیر", "مثل", "حتی", "همین", "الان",
+            "من", "تو", "او", "ما", "شما", "اونا", "ایشون", "بیمار", "تخت"
     ));
 
     private static final Set<String> NUMBER_WORDS = new HashSet<>(Arrays.asList(
@@ -42,9 +45,12 @@ public class SmartSegmenter {
         return GLUE_WORDS.contains(clean) || isNumericToken(clean);
     }
 
-    private static boolean endsSentence(String w) {
-        return w != null && (w.endsWith(".") || w.endsWith("!") || w.endsWith("؟")
-                || w.endsWith("?") || w.endsWith("،") || w.endsWith(","));
+    private static boolean endsHardSentence(String w) {
+        return w != null && (w.endsWith(".") || w.endsWith("!") || w.endsWith("؟") || w.endsWith("?"));
+    }
+
+    private static boolean endsComma(String w) {
+        return w != null && (w.endsWith("،") || w.endsWith(","));
     }
 
     public static List<SubtitleLine> segment(List<SubtitleLine.WordTiming> rawWords) {
@@ -66,7 +72,7 @@ public class SmartSegmenter {
             words.add(new SubtitleLine.WordTiming(w.word.trim(), s, e));
         }
 
-        // 2. Group into natural Persian clauses
+        // 2. Group into full, natural sentences (keep sentence on screen until finished!)
         List<SubtitleLine.WordTiming> cur = new ArrayList<>();
         int curChars = 0;
 
@@ -75,14 +81,17 @@ public class SmartSegmenter {
             if (!cur.isEmpty()) {
                 SubtitleLine.WordTiming prev = cur.get(cur.size() - 1);
                 double pause = w.start - prev.end;
+                double lineDur = prev.end - cur.get(0).start;
 
-                boolean hardPause = pause >= 0.32;
-                boolean punctBreak = endsSentence(prev.word);
-                boolean softPauseAndLong = pause >= 0.18 && cur.size() >= 3;
-                boolean reachedIdeal = (cur.size() >= 4 || curChars >= 20) && !isGlueEnd(prev.word);
-                boolean hardCap = cur.size() >= 6 || curChars >= 30;
+                // Only break on real sentence pauses (>= 0.72s), hard punctuation, or full 2-line length
+                boolean hardPause = pause >= 0.72;
+                boolean punctBreak = endsHardSentence(prev.word) && cur.size() >= 2;
+                boolean commaBreak = endsComma(prev.word) && (cur.size() >= 5 || curChars >= 28);
+                boolean softPauseAndComplete = pause >= 0.40 && (cur.size() >= 5 || curChars >= 28) && !isGlueEnd(prev.word);
+                boolean reachedIdeal = (cur.size() >= 8 || curChars >= 42 || lineDur >= 4.2) && !isGlueEnd(prev.word);
+                boolean hardCap = cur.size() >= 10 || curChars >= 54 || lineDur >= 5.5;
 
-                if (hardPause || punctBreak || softPauseAndLong || reachedIdeal || hardCap) {
+                if (hardPause || punctBreak || commaBreak || softPauseAndComplete || reachedIdeal || hardCap) {
                     out.add(buildLine(cur));
                     cur.clear();
                     curChars = 0;
@@ -96,11 +105,11 @@ public class SmartSegmenter {
             out.add(buildLine(cur));
         }
 
-        // Extend each line's end slightly (up to 0.25s) if there's silence before next line so last word is readable
+        // 3. Hold each completed sentence cleanly on screen (up to 0.45s) before clearing
         for (int i = 0; i < out.size(); i++) {
             SubtitleLine ln = out.get(i);
-            double nextStart = (i + 1 < out.size()) ? out.get(i + 1).start : (ln.end + 0.45);
-            double padEnd = Math.min(ln.end + 0.22, Math.max(ln.end, nextStart - 0.03));
+            double nextStart = (i + 1 < out.size()) ? out.get(i + 1).start : (ln.end + 0.60);
+            double padEnd = Math.min(ln.end + 0.45, Math.max(ln.end, nextStart - 0.04));
             ln.end = padEnd;
         }
         return out;

@@ -22,7 +22,7 @@ Powered by **[TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenge
 ## 📥 Download
 
 Grab the latest signed APK from the **[Releases](../../releases)** tab:
-- **`BabaRamin_Sub_Global_v1.4.apk`** (Android 8.0+, ARM64)
+- **`BabaRamin_Sub_Global_v1.5.apk`** (Android 8.0+, ARM64)
 
 > Only asks for `INTERNET` permission to download optional language packs directly from `huggingface.co/TelegramMessenger/TinyASR`. Once downloaded, transcription runs completely offline on-device.
 

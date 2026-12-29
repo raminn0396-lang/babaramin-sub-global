@@ -66,6 +66,7 @@ public class I18n {
         en.put("quality_label", "Export Quality");
         en.put("export_ready", "Original audio & timing preserved");
         en.put("edit", "Edit");
+        en.put("theme_title", "App Theme");
         DICT.put("en", en);
 
         Map<String, String> fa = new HashMap<>();
@@ -107,6 +108,7 @@ public class I18n {
         fa.put("quality_label", "کیفیت خروجی");
         fa.put("export_ready", "رندر سخت‌افزاری GPU با حفظ کامل صدای اصلی");
         fa.put("edit", "ویرایش");
+        fa.put("theme_title", "تم برنامه");
         DICT.put("fa", fa);
 
         Map<String, String> ar = new HashMap<>();
@@ -148,6 +150,7 @@ public class I18n {
         ar.put("quality_label", "جودة التصدير");
         ar.put("export_ready", "تصدير سريع مع الحفاظ على الصوت الأصلي");
         ar.put("edit", "تعديل");
+        ar.put("theme_title", "مظهر التطبيق");
         DICT.put("ar", ar);
 
         Map<String, String> tr = new HashMap<>();
@@ -189,6 +192,7 @@ public class I18n {
         tr.put("quality_label", "Dışa Aktarma Kalitesi");
         tr.put("export_ready", "Orijinal ses ve zamanlama korunur");
         tr.put("edit", "Düzenle");
+        tr.put("theme_title", "Uygulama Teması");
         DICT.put("tr", tr);
 
         Map<String, String> es = new HashMap<>();
@@ -230,6 +234,7 @@ public class I18n {
         es.put("quality_label", "Calidad de Exportación");
         es.put("export_ready", "Audio original y sincronización preservados");
         es.put("edit", "Editar");
+        es.put("theme_title", "Tema");
         DICT.put("es", es);
 
         Map<String, String> ru = new HashMap<>();
@@ -271,6 +276,7 @@ public class I18n {
         ru.put("quality_label", "Качество экспорта");
         ru.put("export_ready", "Оригинальный звук и тайминг сохраняются");
         ru.put("edit", "Изменить");
+        ru.put("theme_title", "Тема");
         DICT.put("ru", ru);
     }
 

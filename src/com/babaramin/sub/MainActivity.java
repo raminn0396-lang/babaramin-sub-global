@@ -9,12 +9,15 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -42,21 +45,9 @@ import java.util.zip.GZIPInputStream;
 
 public class MainActivity extends Activity {
     private static final int REQ_PICK_VIDEO = 4001;
+    private static final int C_RED = Color.parseColor("#FF4D6D");
 
-    // Refined Studio Dark Palette
-    private static final int C_BG = Color.parseColor("#09090B");
-    private static final int C_SURFACE = Color.parseColor("#121217");
-    private static final int C_CARD = Color.parseColor("#1B1B23");
-    private static final int C_CARD_HI = Color.parseColor("#252216");
-    private static final int C_BORDER = Color.parseColor("#272733");
-    private static final int C_GOLD = Color.parseColor("#F5B82E");
-    private static final int C_BLUE = Color.parseColor("#38BDF8");
-    private static final int C_GREEN = Color.parseColor("#10B981");
-    private static final int C_RED = Color.parseColor("#EF4444");
-    private static final int C_TEXT = Color.parseColor("#FAFAFA");
-    private static final int C_MUTED = Color.parseColor("#9CA3AF");
-    private static final int C_TRACK = Color.parseColor("#242430");
-
+    private AppTheme.ThemeId theme;
     private BillingManager billing;
     private String loadedModelFileName = "";
     private StyleConfig style = new StyleConfig();
@@ -70,17 +61,17 @@ public class MainActivity extends Activity {
     private VideoView videoView;
     private SubtitleOverlayView overlayView;
     private LinearLayout emptyStageOverlay;
-    private TextView timeLabel, playBtn, expandBtn, langPillBtn;
+    private TextView timeLabel, playBtn, expandBtn, langPillBtn, themePillBtn;
     private SeekBar videoSeek;
 
-    // Prominent Custom Progress Card (ASR)
+    // Prominent Custom Neon Progress Card (ASR)
     private LinearLayout asrProgressCard;
     private TextView asrStageLabel, asrPctLabel, asrCancelBtn;
     private FrameLayout asrBarTrack;
     private View asrBarFill;
     private int currentAsrPct = 0;
 
-    // Prominent Custom Progress Bar (Export)
+    // Prominent Custom Neon Progress Bar (Export)
     private FrameLayout exportBarTrack;
     private View exportBarFill;
     private TextView exportPctLabel;
@@ -150,8 +141,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(C_BG);
-        getWindow().setNavigationBarColor(C_BG);
+        theme = AppTheme.get(this);
+        getWindow().setStatusBarColor(theme.bgTop);
+        getWindow().setNavigationBarColor(theme.bgBottom);
 
         billing = new BillingManager(this);
         style.watermark = false;
@@ -162,7 +154,6 @@ public class MainActivity extends Activity {
             subFonts.put(fc, loadFont(fc.assetPath, fc.isVariable));
         }
 
-        // Restore previous session BEFORE building UI so style sliders & video load immediately
         SessionStore.SessionData restored = SessionStore.load(this, style);
 
         buildUi();
@@ -175,7 +166,6 @@ public class MainActivity extends Activity {
             lines = restored.lines;
             attachVideoUri(selectedVideoUri, savedPlayPosMs);
             renderLinesList();
-            Toast.makeText(this, I18n.t(this, "status_restored") + " ✓", Toast.LENGTH_SHORT).show();
         }
 
         updateVideoStageSize();
@@ -243,30 +233,48 @@ public class MainActivity extends Activity {
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(C_BG);
+        root.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{theme.bgTop, theme.bgBottom}));
         root.setLayoutDirection(I18n.isRtlUi(this) ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
 
-        // === CLEAN MINIMAL TOP APP BAR ===
+        // === NEON STUDIO TOP BAR ===
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(16), dp(10), dp(16), dp(8));
 
-        TextView title = makeText(I18n.t(this, "app_title"), 16, C_TEXT, uiBold);
+        TextView title = makeText(I18n.t(this, "app_title"), 16, theme.text, uiBold);
+        title.setShadowLayer(dp(6), 0, 0, withAlpha(theme.accentStart, 110));
         title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         header.addView(title);
 
-        // Single unified Language pill (Speech + App UI)
-        langPillBtn = makeText("", 11, C_TEXT, uiBold);
+        // Neon Theme Picker Pill
+        themePillBtn = makeText("🎨", 13, theme.text, uiBold);
+        themePillBtn.setGravity(Gravity.CENTER);
+        themePillBtn.setBackground(neonOutlineBg(theme.card, theme.secondary, 15));
+        applyNeonShadow(themePillBtn, theme.secondary, 4);
+        addPressAnim(themePillBtn);
+        LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(34), dp(32));
+        thLp.setMarginEnd(dp(8));
+        themePillBtn.setLayoutParams(thLp);
+        themePillBtn.setOnClickListener(v -> showThemeDialog());
+        header.addView(themePillBtn);
+
+        // Unified Neon Language Pill
+        langPillBtn = makeText("", 11, theme.text, uiBold);
         langPillBtn.setGravity(Gravity.CENTER);
         langPillBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
-        langPillBtn.setBackground(roundRect(C_CARD, C_BORDER, 1, 18));
+        langPillBtn.setBackground(neonOutlineBg(theme.card, theme.accentStart, 16));
+        applyNeonShadow(langPillBtn, theme.accentStart, 4);
+        addPressAnim(langPillBtn);
         langPillBtn.setOnClickListener(v -> showUnifiedLanguageSheet());
         header.addView(langPillBtn);
 
-        TextView infoBtn = makeText("i", 12, C_MUTED, uiBold);
+        TextView infoBtn = makeText("i", 12, theme.muted, uiBold);
         infoBtn.setGravity(Gravity.CENTER);
-        infoBtn.setBackground(roundRect(C_CARD, C_BORDER, 1, 15));
+        infoBtn.setBackground(roundRect(theme.card, theme.border, 1, 15));
+        addPressAnim(infoBtn);
         LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(dp(30), dp(30));
         infoLp.setMarginStart(dp(8));
         infoBtn.setLayoutParams(infoLp);
@@ -281,9 +289,10 @@ public class MainActivity extends Activity {
         stageWrap.setPadding(dp(14), dp(2), dp(14), dp(4));
 
         videoStage = new FrameLayout(this);
-        videoStage.setBackground(roundRect(Color.parseColor("#0E0E13"), C_BORDER, 1, 18));
+        videoStage.setBackground(neonOutlineBg(Color.parseColor("#0B0B14"), withAlpha(theme.accentStart, 150), 20));
         videoStage.setClipToOutline(true);
-        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(dp(190), dp(310));
+        applyNeonShadow(videoStage, theme.accentStart, 6);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(dp(190), dp(306));
         stLp.gravity = Gravity.CENTER_HORIZONTAL;
         videoStage.setLayoutParams(stLp);
 
@@ -295,26 +304,29 @@ public class MainActivity extends Activity {
         videoStage.addView(overlayView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Modern Empty-State Overlay (shown when no video is loaded)
+        // Neon Empty-State Overlay
         emptyStageOverlay = new LinearLayout(this);
         emptyStageOverlay.setOrientation(LinearLayout.VERTICAL);
         emptyStageOverlay.setGravity(Gravity.CENTER);
         emptyStageOverlay.setPadding(dp(16), dp(16), dp(16), dp(16));
-        emptyStageOverlay.setBackgroundColor(Color.parseColor("#111117"));
+        emptyStageOverlay.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{theme.surface, theme.bgTop}));
 
-        TextView plusCircle = makeText("+", 26, C_BG, uiBold);
+        TextView plusCircle = makeText("+", 28, Color.parseColor("#06060C"), uiBold);
         plusCircle.setGravity(Gravity.CENTER);
-        plusCircle.setBackground(circleBg(C_GOLD));
-        LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        plusCircle.setBackground(neonCircleGradient(theme.accentStart, theme.accentEnd));
+        applyNeonShadow(plusCircle, theme.accentStart, 10);
+        LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(dp(56), dp(56));
         pcLp.bottomMargin = dp(12);
         plusCircle.setLayoutParams(pcLp);
         emptyStageOverlay.addView(plusCircle);
 
-        TextView emptyTitle = makeText(I18n.t(this, "empty_stage_title"), 13, C_TEXT, uiBold);
+        TextView emptyTitle = makeText(I18n.t(this, "empty_stage_title"), 13, theme.text, uiBold);
         emptyTitle.setGravity(Gravity.CENTER);
         emptyStageOverlay.addView(emptyTitle);
 
-        TextView emptySub = makeText(I18n.t(this, "empty_stage_sub"), 10, C_MUTED, uiRegular);
+        TextView emptySub = makeText(I18n.t(this, "empty_stage_sub"), 10, theme.muted, uiRegular);
         emptySub.setGravity(Gravity.CENTER);
         emptySub.setPadding(0, dp(4), 0, 0);
         emptyStageOverlay.addView(emptySub);
@@ -322,11 +334,12 @@ public class MainActivity extends Activity {
         videoStage.addView(emptyStageOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Subtle floating fullscreen toggle button
-        expandBtn = makeText("⛶", 13, C_TEXT, uiBold);
+        // Floating Fullscreen Toggle
+        expandBtn = makeText("⛶", 13, theme.text, uiBold);
         expandBtn.setGravity(Gravity.CENTER);
-        expandBtn.setBackground(roundRect(Color.argb(170, 18, 18, 24), C_BORDER, 1, 10));
-        FrameLayout.LayoutParams exLp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.END);
+        expandBtn.setBackground(neonOutlineBg(Color.argb(180, 14, 14, 24), withAlpha(theme.accentStart, 180), 10));
+        addPressAnim(expandBtn);
+        FrameLayout.LayoutParams exLp = new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP | Gravity.END);
         exLp.setMargins(dp(8), dp(8), dp(8), dp(8));
         expandBtn.setLayoutParams(exLp);
         expandBtn.setOnClickListener(v -> {
@@ -338,7 +351,7 @@ public class MainActivity extends Activity {
         videoStage.setOnClickListener(v -> togglePlay());
         stageWrap.addView(videoStage);
 
-        // === CLEAN TRANSPORT BAR ===
+        // === NEON TRANSPORT BAR ===
         LinearLayout playerBar = new LinearLayout(this);
         playerBar.setOrientation(LinearLayout.HORIZONTAL);
         playerBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -347,17 +360,19 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         playerBar.setPadding(dp(2), dp(8), dp(2), dp(4));
 
-        playBtn = makeText("▶", 12, C_BG, uiBold);
+        playBtn = makeText("▶", 12, Color.parseColor("#06060C"), uiBold);
         playBtn.setGravity(Gravity.CENTER);
-        playBtn.setBackground(circleBg(C_GOLD));
-        playBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
+        playBtn.setBackground(neonCircleGradient(theme.accentStart, theme.accentEnd));
+        applyNeonShadow(playBtn, theme.accentStart, 8);
+        addPressAnim(playBtn);
+        playBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
         playBtn.setOnClickListener(v -> togglePlay());
         playerBar.addView(playBtn);
 
         videoSeek = new SeekBar(this);
         styleSeekBar(videoSeek);
         LinearLayout.LayoutParams skLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        skLp.setMargins(dp(6), 0, dp(6), 0);
+        skLp.setMargins(dp(8), 0, dp(8), 0);
         videoSeek.setLayoutParams(skLp);
         videoSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
@@ -371,16 +386,17 @@ public class MainActivity extends Activity {
         });
         playerBar.addView(videoSeek);
 
-        timeLabel = makeText("00:00 / 00:00", 11, C_MUTED, uiRegular);
+        timeLabel = makeText("00:00 / 00:00", 11, theme.muted, uiRegular);
         timeLabel.setPadding(dp(2), 0, dp(2), 0);
         playerBar.addView(timeLabel);
         stageWrap.addView(playerBar);
 
-        // === PROMINENT CUSTOM LIVE PROGRESS CARD ===
+        // === PROMINENT NEON LIVE PROGRESS CARD ===
         asrProgressCard = new LinearLayout(this);
         asrProgressCard.setOrientation(LinearLayout.VERTICAL);
-        asrProgressCard.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 14));
-        asrProgressCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+        asrProgressCard.setBackground(neonOutlineBg(theme.surface, withAlpha(theme.accentStart, 180), 16));
+        applyNeonShadow(asrProgressCard, theme.accentStart, 6);
+        asrProgressCard.setPadding(dp(14), dp(10), dp(14), dp(12));
         LinearLayout.LayoutParams pcCardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pcCardLp.setMargins(0, dp(4), 0, dp(4));
@@ -390,31 +406,32 @@ public class MainActivity extends Activity {
         pTopRow.setOrientation(LinearLayout.HORIZONTAL);
         pTopRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        asrStageLabel = makeText("", 12, C_TEXT, uiBold);
+        asrStageLabel = makeText("", 12, theme.text, uiBold);
         asrStageLabel.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         pTopRow.addView(asrStageLabel);
 
-        asrPctLabel = makeText("0%", 13, C_GOLD, uiBold);
+        asrPctLabel = makeText("0%", 13, theme.accentStart, uiBold);
+        asrPctLabel.setShadowLayer(dp(5), 0, 0, withAlpha(theme.accentStart, 160));
         asrPctLabel.setPadding(dp(8), 0, dp(8), 0);
         pTopRow.addView(asrPctLabel);
 
         asrCancelBtn = makeText(I18n.t(this, "cancel"), 11, C_RED, uiBold);
         asrCancelBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
-        asrCancelBtn.setBackground(roundRect(Color.parseColor("#2A1518"), C_RED, 1, 10));
+        asrCancelBtn.setBackground(neonOutlineBg(Color.parseColor("#2A1019"), C_RED, 10));
+        addPressAnim(asrCancelBtn);
         asrCancelBtn.setOnClickListener(v -> cancelAsrFlag.set(true));
         pTopRow.addView(asrCancelBtn);
         asrProgressCard.addView(pTopRow);
 
-        // Custom guaranteed-visible rounded horizontal bar (10dp tall)
         asrBarTrack = new FrameLayout(this);
-        asrBarTrack.setBackground(roundRect(C_TRACK, 0, 0, 6));
-        LinearLayout.LayoutParams btLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+        asrBarTrack.setBackground(roundRect(theme.track, theme.border, 1, 6));
+        LinearLayout.LayoutParams btLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(11));
         btLp.topMargin = dp(8);
         asrBarTrack.setLayoutParams(btLp);
 
         asrBarFill = new View(this);
-        asrBarFill.setBackground(roundRect(C_GOLD, 0, 0, 6));
-        asrBarFill.setLayoutParams(new FrameLayout.LayoutParams(dp(8), ViewGroup.LayoutParams.MATCH_PARENT));
+        asrBarFill.setBackground(neonGradientBg(theme.accentStart, theme.accentEnd, 6));
+        asrBarFill.setLayoutParams(new FrameLayout.LayoutParams(dp(10), ViewGroup.LayoutParams.MATCH_PARENT));
         asrBarTrack.addView(asrBarFill);
         asrBarTrack.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> updateCustomBar(asrBarTrack, asrBarFill, currentAsrPct));
 
@@ -424,10 +441,10 @@ public class MainActivity extends Activity {
 
         root.addView(stageWrap);
 
-        // === SLEEK SEGMENTED 4-TAB BAR ===
+        // === NEON SEGMENTED 4-TAB BAR ===
         LinearLayout tabShell = new LinearLayout(this);
         tabShell.setOrientation(LinearLayout.HORIZONTAL);
-        tabShell.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 14));
+        tabShell.setBackground(roundRect(theme.surface, theme.border, 1, 16));
         tabShell.setPadding(dp(4), dp(4), dp(4), dp(4));
         LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -448,7 +465,7 @@ public class MainActivity extends Activity {
         tabContent = new FrameLayout(this);
         tabContent.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        tabContent.setBackgroundColor(C_BG);
+        tabContent.setBackgroundColor(Color.TRANSPARENT);
 
         panelLines = buildLinesPanel();
         panelPresets = buildPresetsPanel();
@@ -483,7 +500,7 @@ public class MainActivity extends Activity {
         if (track == null || fill == null) return;
         int trackW = track.getWidth();
         if (trackW <= 0) return;
-        int fillW = pct <= 0 ? 0 : Math.max(dp(10), Math.round(trackW * (pct / 100f)));
+        int fillW = pct <= 0 ? 0 : Math.max(dp(12), Math.round(trackW * (pct / 100f)));
         ViewGroup.LayoutParams lp = fill.getLayoutParams();
         if (lp.width != fillW) {
             lp.width = fillW;
@@ -498,17 +515,19 @@ public class MainActivity extends Activity {
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setClipChildren(false);
+        actions.setClipToPadding(false);
         LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         aLp.bottomMargin = dp(10);
         actions.setLayoutParams(aLp);
 
-        btnPickNew = makePillBtn(I18n.t(this, "new_video"), C_CARD, C_TEXT, C_BORDER);
-        btnRunAsr = makePillBtn(I18n.t(this, "generate"), C_GOLD, C_BG, 0);
+        btnPickNew = makeNeonOutlineBtn(I18n.t(this, "new_video"), theme.secondary);
+        btnRunAsr = makeNeonFilledBtn("⚡  " + I18n.t(this, "generate"), theme.accentStart, theme.accentEnd);
         LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        lp1.setMarginEnd(dp(8));
+        lp1.setMarginEnd(dp(10));
         btnPickNew.setLayoutParams(lp1);
-        btnRunAsr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.45f));
+        btnRunAsr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.5f));
 
         btnPickNew.setOnClickListener(v -> pickVideo());
         btnRunAsr.setOnClickListener(v -> startTranscription());
@@ -533,9 +552,9 @@ public class MainActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(14), dp(4), dp(14), dp(18));
 
-        btnSyncToggle = makePillBtn("", C_CARD, C_TEXT, C_BORDER);
+        btnSyncToggle = makeNeonOutlineBtn("", theme.accentStart);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
         tLp.bottomMargin = dp(10);
         btnSyncToggle.setLayoutParams(tLp);
         btnSyncToggle.setOnClickListener(v -> {
@@ -576,7 +595,8 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(dp(12), dp(10), dp(12), dp(10));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(50), 1f);
+        addPressAnim(card);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(52), 1f);
         lp.setMargins(dp(4), 0, dp(4), 0);
         card.setLayoutParams(lp);
 
@@ -587,7 +607,7 @@ public class MainActivity extends Activity {
         dot.setBackground(circleSwatch(Color.parseColor(preset.accentHex), false));
         card.addView(dot);
 
-        TextView lbl = makeText(preset.label, 12, C_TEXT, uiBold);
+        TextView lbl = makeText(preset.label, 12, theme.text, uiBold);
         lbl.setSingleLine(true);
         card.addView(lbl);
 
@@ -607,22 +627,20 @@ public class MainActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(14), dp(4), dp(14), dp(18));
 
-        // Grouped Controls Card
         LinearLayout ctrlCard = new LinearLayout(this);
         ctrlCard.setOrientation(LinearLayout.VERTICAL);
-        ctrlCard.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 16));
+        ctrlCard.setBackground(roundRect(theme.surface, theme.border, 1, 16));
         ctrlCard.setPadding(dp(14), dp(12), dp(14), dp(12));
         LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ccLp.bottomMargin = dp(12);
         ctrlCard.setLayoutParams(ccLp);
 
-        // Text Size
         LinearLayout sizeHead = new LinearLayout(this);
         sizeHead.setOrientation(LinearLayout.HORIZONTAL);
-        TextView sLbl = makeText(I18n.t(this, "size_label"), 12, C_TEXT, uiBold);
+        TextView sLbl = makeText(I18n.t(this, "size_label"), 12, theme.text, uiBold);
         sLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        sizeValLabel = makeText(String.valueOf((int) style.textSizeSp), 12, C_GOLD, uiBold);
+        sizeValLabel = makeText(String.valueOf((int) style.textSizeSp), 12, theme.accentStart, uiBold);
         sizeHead.addView(sLbl);
         sizeHead.addView(sizeValLabel);
         ctrlCard.addView(sizeHead);
@@ -641,13 +659,12 @@ public class MainActivity extends Activity {
         });
         ctrlCard.addView(sizeSeekBar);
 
-        // Vertical Position
         LinearLayout posHead = new LinearLayout(this);
         posHead.setOrientation(LinearLayout.HORIZONTAL);
         posHead.setPadding(0, dp(8), 0, 0);
-        TextView pLbl = makeText(I18n.t(this, "pos_label"), 12, C_TEXT, uiBold);
+        TextView pLbl = makeText(I18n.t(this, "pos_label"), 12, theme.text, uiBold);
         pLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        posValLabel = makeText(Math.round(style.verticalPos * 100f) + "%", 12, C_GOLD, uiBold);
+        posValLabel = makeText(Math.round(style.verticalPos * 100f) + "%", 12, theme.accentStart, uiBold);
         posHead.addView(pLbl);
         posHead.addView(posValLabel);
         ctrlCard.addView(posHead);
@@ -667,8 +684,7 @@ public class MainActivity extends Activity {
         });
         ctrlCard.addView(posSeekBar);
 
-        // Color Swatches
-        TextView cLbl = makeText(I18n.t(this, "color_label"), 12, C_TEXT, uiBold);
+        TextView cLbl = makeText(I18n.t(this, "color_label"), 12, theme.text, uiBold);
         cLbl.setPadding(0, dp(10), 0, dp(8));
         ctrlCard.addView(cLbl);
 
@@ -677,10 +693,10 @@ public class MainActivity extends Activity {
         colorRow.setGravity(Gravity.CENTER_VERTICAL);
         int[] palette = {
                 Color.WHITE,
-                Color.parseColor("#F5B82E"),
-                Color.parseColor("#38BDF8"),
-                Color.parseColor("#A3E635"),
-                Color.parseColor("#FB7185"),
+                Color.parseColor("#F5C428"),
+                Color.parseColor("#00F0FF"),
+                Color.parseColor("#10F5A0"),
+                Color.parseColor("#FF2E97"),
                 Color.parseColor("#C084FC"),
                 Color.parseColor("#111827")
         };
@@ -689,6 +705,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(32), dp(32));
             swLp.setMargins(dp(5), 0, dp(5), 0);
             sw.setLayoutParams(swLp);
+            addPressAnim(sw);
             sw.setOnClickListener(v -> {
                 style.customTextColor = colVal;
                 style.useCustomColor = true;
@@ -701,7 +718,6 @@ public class MainActivity extends Activity {
         ctrlCard.addView(colorRow);
         col.addView(ctrlCard);
 
-        // 2-column Font Gallery
         col.addView(makeSectionLabel(I18n.t(this, "fonts_label")));
         StyleConfig.FontChoice[] fonts = StyleConfig.FontChoice.values();
         for (int i = 0; i < fonts.length; i += 2) {
@@ -724,10 +740,11 @@ public class MainActivity extends Activity {
     }
 
     private TextView makeFontCard(StyleConfig.FontChoice fc) {
-        TextView tv = makeText(fc.label, 14, C_TEXT, subFonts.get(fc));
+        TextView tv = makeText(fc.label, 14, theme.text, subFonts.get(fc));
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
         tv.setPadding(dp(10), dp(10), dp(10), dp(10));
+        addPressAnim(tv);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1f);
         lp.setMargins(dp(4), 0, dp(4), 0);
         tv.setLayoutParams(lp);
@@ -750,9 +767,10 @@ public class MainActivity extends Activity {
         LinearLayout qRow = new LinearLayout(this);
         qRow.setOrientation(LinearLayout.HORIZONTAL);
         for (StyleConfig.QualityMode qm : StyleConfig.QualityMode.values()) {
-            TextView chip = makeText(qm.label, 13, C_TEXT, uiBold);
+            TextView chip = makeText(qm.label, 13, theme.text, uiBold);
             chip.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+            addPressAnim(chip);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1f);
             lp.setMargins(dp(4), 0, dp(4), 0);
             chip.setLayoutParams(lp);
             chip.setOnClickListener(v -> {
@@ -765,10 +783,10 @@ public class MainActivity extends Activity {
         }
         col.addView(qRow);
 
-        // Export Progress Card
+        // Neon Export Progress Card
         LinearLayout exProgCard = new LinearLayout(this);
         exProgCard.setOrientation(LinearLayout.VERTICAL);
-        exProgCard.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 14));
+        exProgCard.setBackground(neonOutlineBg(theme.surface, withAlpha(theme.exportStart, 160), 16));
         exProgCard.setPadding(dp(14), dp(12), dp(14), dp(12));
         LinearLayout.LayoutParams epLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -777,31 +795,31 @@ public class MainActivity extends Activity {
 
         LinearLayout epTop = new LinearLayout(this);
         epTop.setOrientation(LinearLayout.HORIZONTAL);
-        exportStatusText = makeText(I18n.t(this, "export_ready"), 12, C_MUTED, uiRegular);
+        exportStatusText = makeText(I18n.t(this, "export_ready"), 12, theme.muted, uiRegular);
         exportStatusText.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        exportPctLabel = makeText("0%", 12, C_GREEN, uiBold);
+        exportPctLabel = makeText("0%", 12, theme.exportStart, uiBold);
         epTop.addView(exportStatusText);
         epTop.addView(exportPctLabel);
         exProgCard.addView(epTop);
 
         exportBarTrack = new FrameLayout(this);
-        exportBarTrack.setBackground(roundRect(C_TRACK, 0, 0, 6));
-        LinearLayout.LayoutParams ebtLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+        exportBarTrack.setBackground(roundRect(theme.track, theme.border, 1, 6));
+        LinearLayout.LayoutParams ebtLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(11));
         ebtLp.topMargin = dp(8);
         exportBarTrack.setLayoutParams(ebtLp);
 
         exportBarFill = new View(this);
-        exportBarFill.setBackground(roundRect(C_GREEN, 0, 0, 6));
+        exportBarFill.setBackground(neonGradientBg(theme.exportStart, theme.exportEnd, 6));
         exportBarFill.setLayoutParams(new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
         exportBarTrack.addView(exportBarFill);
         exportBarTrack.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> updateCustomBar(exportBarTrack, exportBarFill, currentExportPct));
         exProgCard.addView(exportBarTrack);
         col.addView(exProgCard);
 
-        btnExportMp4 = makePillBtn(I18n.t(this, "export_mp4"), C_GREEN, Color.WHITE, 0);
+        btnExportMp4 = makeNeonFilledBtn("🎬  " + I18n.t(this, "export_mp4"), theme.exportStart, theme.exportEnd);
         LinearLayout.LayoutParams exLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
-        exLp.bottomMargin = dp(10);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
+        exLp.bottomMargin = dp(12);
         btnExportMp4.setLayoutParams(exLp);
         btnExportMp4.setOnClickListener(v -> startExportMp4());
         col.addView(btnExportMp4);
@@ -809,12 +827,12 @@ public class MainActivity extends Activity {
         LinearLayout srtRow = new LinearLayout(this);
         srtRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         srLp.bottomMargin = dp(14);
         srtRow.setLayoutParams(srLp);
 
-        TextView btnCopy = makePillBtn(I18n.t(this, "copy_srt"), C_CARD, C_TEXT, C_BORDER);
-        TextView btnShare = makePillBtn(I18n.t(this, "share_srt"), C_CARD, C_TEXT, C_BORDER);
+        TextView btnCopy = makeNeonOutlineBtn(I18n.t(this, "copy_srt"), theme.accentStart);
+        TextView btnShare = makeNeonOutlineBtn(I18n.t(this, "share_srt"), theme.secondary);
         LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         half.setMargins(dp(4), 0, dp(4), 0);
         btnCopy.setLayoutParams(half);
@@ -825,11 +843,10 @@ public class MainActivity extends Activity {
         srtRow.addView(btnShare);
         col.addView(srtRow);
 
-        // Compact Footer Info Card
-        quotaInfoText = makeText("", 11, C_MUTED, uiRegular);
+        quotaInfoText = makeText("", 11, theme.muted, uiRegular);
         quotaInfoText.setGravity(Gravity.CENTER);
         quotaInfoText.setPadding(dp(12), dp(10), dp(12), dp(10));
-        quotaInfoText.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 12));
+        quotaInfoText.setBackground(roundRect(theme.surface, theme.border, 1, 14));
         col.addView(quotaInfoText);
 
         sv.addView(col);
@@ -876,60 +893,125 @@ public class MainActivity extends Activity {
         if (expandBtn != null) {
             expandBtn.setVisibility(selectedVideoUri == null ? View.GONE : View.VISIBLE);
             expandBtn.setText(expandedPreview ? "✕" : "⛶");
-            expandBtn.setTextColor(expandedPreview ? C_BG : C_TEXT);
-            expandBtn.setBackground(roundRect(
-                    expandedPreview ? C_GOLD : Color.argb(170, 18, 18, 24), C_BORDER, 1, 10));
+            expandBtn.setTextColor(expandedPreview ? Color.parseColor("#06060C") : theme.text);
+            expandBtn.setBackground(expandedPreview
+                    ? neonGradientBg(theme.accentStart, theme.accentEnd, 10)
+                    : neonOutlineBg(Color.argb(180, 14, 14, 24), withAlpha(theme.accentStart, 180), 10));
         }
         tabContent.setVisibility(expandedPreview ? View.GONE : View.VISIBLE);
     }
 
     private void styleTabBtn(TextView tv, boolean active) {
-        tv.setTextColor(active ? C_BG : C_MUTED);
-        tv.setBackground(roundRect(active ? C_GOLD : Color.TRANSPARENT, 0, 0, 10));
+        if (active) {
+            tv.setTextColor(Color.parseColor("#06060C"));
+            tv.setBackground(neonGradientBg(theme.accentStart, theme.accentEnd, 12));
+            applyNeonShadow(tv, theme.accentStart, 6);
+        } else {
+            tv.setTextColor(theme.muted);
+            tv.setBackground(null);
+            tv.setElevation(0);
+        }
     }
 
     private void styleSeekBar(SeekBar sb) {
-        sb.setProgressTintList(ColorStateList.valueOf(C_GOLD));
-        sb.setThumbTintList(ColorStateList.valueOf(C_TEXT));
-        sb.setProgressBackgroundTintList(ColorStateList.valueOf(C_TRACK));
+        sb.setProgressTintList(ColorStateList.valueOf(theme.accentStart));
+        sb.setThumbTintList(ColorStateList.valueOf(theme.text));
+        sb.setProgressBackgroundTintList(ColorStateList.valueOf(theme.track));
     }
 
     private void refreshAllVisualStates() {
         style.watermark = false;
         ModelCatalog.LangPack activeLp = ModelCatalog.findByCode(ModelCatalog.getSelectedLang(this));
-        langPillBtn.setText(activeLp.flag + " " + activeLp.nativeName + "  ▾");
-        quotaInfoText.setText(I18n.t(this, "badge_free") + "  •  " + activeLp.displayLabel());
+        langPillBtn.setText(activeLp.flag + " " + activeLp.nativeName + " ▾");
+        quotaInfoText.setText(I18n.t(this, "badge_free") + "  •  " + theme.label + "  •  " + activeLp.displayLabel());
 
         if (style.syncWordReveal) {
             btnSyncToggle.setText("●  " + I18n.t(this, "sync_on"));
-            btnSyncToggle.setTextColor(C_BG);
-            btnSyncToggle.setBackground(roundRect(C_BLUE, 0, 0, 12));
+            btnSyncToggle.setTextColor(Color.parseColor("#06060C"));
+            btnSyncToggle.setBackground(neonGradientBg(theme.accentStart, theme.accentEnd, 14));
+            applyNeonShadow(btnSyncToggle, theme.accentStart, 6);
         } else {
             btnSyncToggle.setText("○  " + I18n.t(this, "sync_off"));
-            btnSyncToggle.setTextColor(C_TEXT);
-            btnSyncToggle.setBackground(roundRect(C_CARD, C_BORDER, 1, 12));
+            btnSyncToggle.setTextColor(theme.text);
+            btnSyncToggle.setBackground(neonOutlineBg(theme.card, theme.border, 14));
+            btnSyncToggle.setElevation(0);
         }
 
         for (Map.Entry<StyleConfig.CaptionPreset, View> e : presetCards.entrySet()) {
             boolean sel = (e.getKey() == style.preset);
-            e.getValue().setBackground(roundRect(sel ? C_CARD_HI : C_SURFACE,
-                    sel ? C_GOLD : C_BORDER, sel ? 2 : 1, 14));
+            e.getValue().setBackground(sel
+                    ? neonOutlineBg(theme.cardActive, theme.accentStart, 14)
+                    : roundRect(theme.surface, theme.border, 1, 14));
+            applyNeonShadow(e.getValue(), theme.accentStart, sel ? 6 : 0);
         }
         for (Map.Entry<StyleConfig.FontChoice, TextView> e : fontCards.entrySet()) {
             boolean sel = (e.getKey() == style.font);
-            e.getValue().setTextColor(sel ? C_BG : C_TEXT);
-            e.getValue().setBackground(roundRect(sel ? C_GOLD : C_SURFACE,
-                    sel ? C_GOLD : C_BORDER, 1, 14));
+            e.getValue().setTextColor(sel ? Color.parseColor("#06060C") : theme.text);
+            e.getValue().setBackground(sel
+                    ? neonGradientBg(theme.accentStart, theme.accentEnd, 14)
+                    : roundRect(theme.surface, theme.border, 1, 14));
+            applyNeonShadow(e.getValue(), theme.accentStart, sel ? 6 : 0);
         }
         for (Map.Entry<StyleConfig.QualityMode, TextView> e : qualChips.entrySet()) {
             boolean sel = (e.getKey() == style.quality);
-            e.getValue().setTextColor(sel ? C_BG : C_TEXT);
-            e.getValue().setBackground(roundRect(sel ? C_GOLD : C_CARD, sel ? C_GOLD : C_BORDER, 1, 12));
+            e.getValue().setTextColor(sel ? Color.parseColor("#06060C") : theme.text);
+            e.getValue().setBackground(sel
+                    ? neonGradientBg(theme.accentStart, theme.accentEnd, 14)
+                    : neonOutlineBg(theme.card, theme.border, 14));
+            applyNeonShadow(e.getValue(), theme.accentStart, sel ? 6 : 0);
         }
         for (Map.Entry<Integer, View> e : colorSwatches.entrySet()) {
             boolean sel = style.useCustomColor && (e.getKey() == style.customTextColor);
             e.getValue().setBackground(circleSwatch(e.getKey(), sel));
         }
+    }
+
+    private void showThemeDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(14), dp(16), dp(14));
+        box.setBackgroundColor(theme.surface);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("🎨  " + I18n.t(this, "theme_title"))
+                .setView(box)
+                .setNegativeButton("OK", null)
+                .create();
+
+        for (final AppTheme.ThemeId tid : AppTheme.ThemeId.values()) {
+            boolean active = (tid == theme);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(14), dp(12), dp(14), dp(12));
+            row.setBackground(active
+                    ? neonOutlineBg(tid.cardActive, tid.accentStart, 14)
+                    : roundRect(tid.card, tid.border, 1, 14));
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
+            rLp.bottomMargin = dp(8);
+            row.setLayoutParams(rLp);
+
+            View swatch = new View(this);
+            swatch.setBackground(neonCircleGradient(tid.accentStart, tid.accentEnd));
+            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(26), dp(26));
+            swLp.setMarginEnd(dp(12));
+            swatch.setLayoutParams(swLp);
+            row.addView(swatch);
+
+            TextView lbl = makeText(tid.label + (active ? "  ✓" : ""), 13, active ? tid.accentStart : tid.text, uiBold);
+            lbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(lbl);
+
+            row.setOnClickListener(v -> {
+                AppTheme.set(this, tid);
+                persistSessionAsync();
+                dialog.dismiss();
+                recreate();
+            });
+            box.addView(row);
+        }
+        dialog.show();
     }
 
     private void togglePlay() {
@@ -1041,7 +1123,6 @@ public class MainActivity extends Activity {
                 final long[] totalDecodeMs = {0L};
                 final double[] totalAudioSec = {0.0};
 
-                // Single-pass RAM streaming in 60s chunks: fast extraction + instant partial captions!
                 double measuredDur = AudioExtractor.stream16kMonoChunks(
                         this, vUri, 60.0, cancelAsrFlag,
                         new AudioExtractor.ChunkListener() {
@@ -1143,10 +1224,12 @@ public class MainActivity extends Activity {
         }
         if (found == lastHighlightedLine) return;
         if (lastHighlightedLine >= 0 && lastHighlightedLine < lineCardViews.size()) {
-            lineCardViews.get(lastHighlightedLine).setBackground(roundRect(C_SURFACE, C_BORDER, 1, 14));
+            lineCardViews.get(lastHighlightedLine).setBackground(roundRect(theme.surface, theme.border, 1, 14));
+            lineCardViews.get(lastHighlightedLine).setElevation(0);
         }
         if (found >= 0 && found < lineCardViews.size()) {
-            lineCardViews.get(found).setBackground(roundRect(C_CARD_HI, C_GOLD, 1, 14));
+            lineCardViews.get(found).setBackground(neonOutlineBg(theme.cardActive, theme.accentStart, 14));
+            applyNeonShadow(lineCardViews.get(found), theme.accentStart, 5);
         }
         lastHighlightedLine = found;
     }
@@ -1157,7 +1240,7 @@ public class MainActivity extends Activity {
         lastHighlightedLine = -1;
 
         if (lines.isEmpty()) {
-            TextView empty = makeText(I18n.t(this, "empty_lines"), 13, C_MUTED, uiRegular);
+            TextView empty = makeText(I18n.t(this, "empty_lines"), 13, theme.muted, uiRegular);
             empty.setGravity(Gravity.CENTER);
             empty.setLineSpacing(dp(6), 1f);
             empty.setPadding(dp(20), dp(34), dp(20), dp(20));
@@ -1169,7 +1252,7 @@ public class MainActivity extends Activity {
             SubtitleLine l = lines.get(i);
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 14));
+            card.setBackground(roundRect(theme.surface, theme.border, 1, 14));
             card.setPadding(dp(14), dp(10), dp(14), dp(10));
             LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1182,18 +1265,19 @@ public class MainActivity extends Activity {
 
             TextView timePill = makeText(
                     SubtitleLine.fmtShort(l.start) + " – " + SubtitleLine.fmtShort(l.end),
-                    11, C_GOLD, uiBold);
+                    11, theme.accentStart, uiBold);
             timePill.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             topRow.addView(timePill);
 
-            TextView editBtn = makeText(I18n.t(this, "edit"), 11, C_BLUE, uiBold);
+            TextView editBtn = makeText(I18n.t(this, "edit"), 11, theme.secondary, uiBold);
             editBtn.setPadding(dp(10), dp(3), dp(10), dp(3));
-            editBtn.setBackground(roundRect(C_CARD, C_BORDER, 1, 8));
+            editBtn.setBackground(neonOutlineBg(theme.card, withAlpha(theme.secondary, 180), 9));
+            addPressAnim(editBtn);
             editBtn.setOnClickListener(v -> showEditLineDialog(idx));
             topRow.addView(editBtn);
             card.addView(topRow);
 
-            TextView txt = makeText(l.text, 14, C_TEXT, uiBold);
+            TextView txt = makeText(l.text, 14, theme.text, uiBold);
             txt.setPadding(0, dp(5), 0, 0);
             card.addView(txt);
 
@@ -1304,7 +1388,7 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(14), dp(16), dp(14));
-        box.setBackgroundColor(C_SURFACE);
+        box.setBackgroundColor(theme.surface);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(I18n.t(this, "models_title") + " & " + I18n.t(this, "ui_lang_title"))
@@ -1313,9 +1397,9 @@ public class MainActivity extends Activity {
                 .create();
 
         ModelCatalog.LangPack curLp = ModelCatalog.findByCode(ModelCatalog.getSelectedLang(this));
-        TextView btnSpeech = makePillBtn(
+        TextView btnSpeech = makeNeonFilledBtn(
                 I18n.t(this, "models_title") + ":  " + curLp.flag + " " + curLp.nativeName,
-                C_GOLD, C_BG, 0);
+                theme.accentStart, theme.accentEnd);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         sLp.bottomMargin = dp(10);
         btnSpeech.setLayoutParams(sLp);
@@ -1325,9 +1409,9 @@ public class MainActivity extends Activity {
         });
         box.addView(btnSpeech);
 
-        TextView btnUi = makePillBtn(
+        TextView btnUi = makeNeonOutlineBtn(
                 I18n.t(this, "ui_lang_title") + ":  " + I18n.getUiLang(this).toUpperCase(Locale.US),
-                C_CARD, C_TEXT, C_BORDER);
+                theme.secondary);
         btnUi.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
         btnUi.setOnClickListener(v -> {
             dialog.dismiss();
@@ -1342,7 +1426,7 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(14), dp(16), dp(12));
-        box.setBackgroundColor(C_SURFACE);
+        box.setBackgroundColor(theme.surface);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(I18n.t(this, "ui_lang_title"))
@@ -1354,8 +1438,9 @@ public class MainActivity extends Activity {
         for (int i = 0; i < I18n.SUPPORTED.length; i++) {
             final String code = I18n.SUPPORTED[i];
             boolean active = code.equals(curUi);
-            TextView btn = makePillBtn(I18n.SUPPORTED_LABELS[i] + (active ? "  ✓" : ""),
-                    active ? C_GOLD : C_CARD, active ? C_BG : C_TEXT, active ? 0 : C_BORDER);
+            TextView btn = active
+                    ? makeNeonFilledBtn(I18n.SUPPORTED_LABELS[i] + "  ✓", theme.accentStart, theme.accentEnd)
+                    : makeNeonOutlineBtn(I18n.SUPPORTED_LABELS[i], theme.border);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
             lp.bottomMargin = dp(8);
@@ -1376,7 +1461,7 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(12), dp(16), dp(12));
-        box.setBackgroundColor(C_SURFACE);
+        box.setBackgroundColor(theme.surface);
         sv.addView(box);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -1395,24 +1480,28 @@ public class MainActivity extends Activity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(12), dp(10), dp(12), dp(10));
-            row.setBackground(roundRect(active ? C_CARD_HI : C_CARD,
-                    active ? C_GOLD : C_BORDER, active ? 2 : 1, 12));
+            row.setBackground(active
+                    ? neonOutlineBg(theme.cardActive, theme.accentStart, 12)
+                    : roundRect(theme.card, theme.border, 1, 12));
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             rLp.bottomMargin = dp(6);
             row.setLayoutParams(rLp);
 
-            TextView label = makeText(lp.displayLabel(), 12, active ? C_GOLD : C_TEXT, uiBold);
+            TextView label = makeText(lp.displayLabel(), 12, active ? theme.accentStart : theme.text, uiBold);
             label.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.addView(label);
 
-            final TextView actionBtn = makePillBtn(
+            final TextView actionBtn = makeText(
                     active ? "✓" : (ready ? I18n.t(this, "installed") : ("⬇ " + lp.sizeMb + " MB")),
-                    active ? C_GOLD : (ready ? Color.parseColor("#132A2E") : C_SURFACE),
-                    active ? C_BG : (ready ? C_BLUE : C_TEXT),
-                    active ? 0 : C_BORDER);
-            actionBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+                    10,
+                    active ? Color.parseColor("#06060C") : (ready ? theme.accentStart : theme.text),
+                    uiBold);
+            actionBtn.setGravity(Gravity.CENTER);
             actionBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
+            actionBtn.setBackground(active
+                    ? neonGradientBg(theme.accentStart, theme.accentEnd, 10)
+                    : neonOutlineBg(theme.surface, ready ? withAlpha(theme.accentStart, 160) : theme.border, 10));
             row.addView(actionBtn);
 
             View.OnClickListener pickOrDownload = v -> {
@@ -1460,10 +1549,12 @@ public class MainActivity extends Activity {
     private void showAboutDialog() {
         new AlertDialog.Builder(this)
                 .setTitle(I18n.t(this, "about_title"))
-                .setMessage("Version 1.4-global (Free & Unlimited • Open Source GPL-3.0)\n"
+                .setMessage("Version 1.5-global (Free & Unlimited • Open Source GPL-3.0)\n"
+                        + "• Full sentence retention + smooth end-of-sentence hold\n"
+                        + "• 4 Neon Studio Themes with glowing gradient controls\n"
                         + "• Fast single-pass RAM audio extraction + live progress\n"
                         + "• Automatic session restore across app switches\n"
-                        + "• 22 CapCut-style animated caption presets & 26 fonts\n"
+                        + "• 22 CapCut-style animated presets & 26 fonts\n"
                         + "• 50+ offline languages powered by TinyASR (GPL-3.0) & Silero VAD (MIT)")
                 .setPositiveButton("OK", null)
                 .show();
@@ -1525,6 +1616,8 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    // === NEON UI HELPERS ===
+
     private TextView makeText(String txt, float sp, int color, Typeface tf) {
         TextView tv = new TextView(this);
         tv.setText(txt);
@@ -1536,16 +1629,17 @@ public class MainActivity extends Activity {
     }
 
     private TextView makeSectionLabel(String txt) {
-        TextView tv = makeText(txt, 11, C_MUTED, uiBold);
+        TextView tv = makeText(txt, 11, theme.muted, uiBold);
         tv.setPadding(dp(2), dp(6), dp(2), dp(8));
         return tv;
     }
 
     private TextView makeTabBtn(String txt, int idx) {
-        TextView tv = makeText(txt, 12, C_MUTED, uiBold);
+        TextView tv = makeText(txt, 12, theme.muted, uiBold);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
         tv.setPadding(dp(4), dp(10), dp(4), dp(10));
+        addPressAnim(tv);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp.setMargins(dp(2), 0, dp(2), 0);
         tv.setLayoutParams(lp);
@@ -1553,12 +1647,90 @@ public class MainActivity extends Activity {
         return tv;
     }
 
-    private TextView makePillBtn(String txt, int bg, int fg, int stroke) {
-        TextView tv = makeText(txt, 12, fg, uiBold);
+    private TextView makeNeonFilledBtn(String txt, int startCol, int endCol) {
+        TextView tv = makeText(txt, 12.5f, Color.parseColor("#06060C"), uiBold);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(14), dp(10), dp(14), dp(10));
+        tv.setBackground(neonGradientBg(startCol, endCol, 14));
+        applyNeonShadow(tv, startCol, 8);
+        addPressAnim(tv);
+        return tv;
+    }
+
+    private TextView makeNeonOutlineBtn(String txt, int neonCol) {
+        TextView tv = makeText(txt, 12, theme.text, uiBold);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(12), dp(10), dp(12), dp(10));
-        tv.setBackground(roundRect(bg, stroke, stroke != 0 ? 1 : 0, 12));
+        tv.setBackground(neonOutlineBg(theme.card, neonCol, 14));
+        applyNeonShadow(tv, neonCol, 4);
+        addPressAnim(tv);
         return tv;
+    }
+
+    private LayerDrawable neonGradientBg(int startCol, int endCol, int radiusDp) {
+        GradientDrawable glowOuter = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{withAlpha(startCol, 90), withAlpha(endCol, 90)});
+        glowOuter.setCornerRadius(dp(radiusDp + 2));
+
+        GradientDrawable core = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{startCol, endCol});
+        core.setCornerRadius(dp(radiusDp));
+        core.setStroke(dp(1), Color.argb(95, 255, 255, 255));
+
+        LayerDrawable ld = new LayerDrawable(new GradientDrawable[]{glowOuter, core});
+        int inset = dp(2);
+        ld.setLayerInset(1, inset, inset, inset, inset);
+        return ld;
+    }
+
+    private LayerDrawable neonOutlineBg(int fillCol, int neonBorderCol, int radiusDp) {
+        GradientDrawable outerHalo = new GradientDrawable();
+        outerHalo.setColor(withAlpha(neonBorderCol, 38));
+        outerHalo.setCornerRadius(dp(radiusDp + 2));
+
+        GradientDrawable inner = new GradientDrawable();
+        inner.setColor(fillCol);
+        inner.setCornerRadius(dp(radiusDp));
+        inner.setStroke(Math.max(2, dp(1)), neonBorderCol);
+
+        LayerDrawable ld = new LayerDrawable(new GradientDrawable[]{outerHalo, inner});
+        int inset = dp(2);
+        ld.setLayerInset(1, inset, inset, inset, inset);
+        return ld;
+    }
+
+    private GradientDrawable neonCircleGradient(int startCol, int endCol) {
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{startCol, endCol});
+        d.setShape(GradientDrawable.OVAL);
+        d.setStroke(dp(1), Color.argb(120, 255, 255, 255));
+        return d;
+    }
+
+    private void applyNeonShadow(View v, int glowColor, int elevDp) {
+        v.setElevation(elevDp > 0 ? dp(elevDp) : 0);
+        if (Build.VERSION.SDK_INT >= 28 && elevDp > 0) {
+            v.setOutlineAmbientShadowColor(glowColor);
+            v.setOutlineSpotShadowColor(glowColor);
+        }
+    }
+
+    private void addPressAnim(View v) {
+        v.setOnTouchListener((view, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start();
+            } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                view.animate().scaleX(1f).scaleY(1f).setDuration(110).start();
+            }
+            return false;
+        });
+    }
+
+    private int withAlpha(int color, int alpha) {
+        return Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color));
     }
 
     private GradientDrawable roundRect(int fill, int stroke, int strokeDp, int radiusDp) {
@@ -1569,18 +1741,11 @@ public class MainActivity extends Activity {
         return d;
     }
 
-    private GradientDrawable circleBg(int fill) {
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.OVAL);
-        d.setColor(fill);
-        return d;
-    }
-
     private GradientDrawable circleSwatch(int fill, boolean selected) {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
         d.setColor(fill);
-        d.setStroke(dp(selected ? 3 : 1), selected ? C_GOLD : C_BORDER);
+        d.setStroke(dp(selected ? 3 : 1), selected ? theme.accentStart : theme.border);
         return d;
     }
 
