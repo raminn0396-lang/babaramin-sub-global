@@ -142,11 +142,7 @@ public class ModelCatalog {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String saved = sp.getString(KEY_LANG, null);
         if (saved != null) return saved;
-        String sys = Locale.getDefault().getLanguage().toLowerCase(Locale.US);
-        for (LangPack lp : ALL) {
-            if (lp.langCode.equals(sys)) return sys;
-        }
-        return "en";
+        return "fa";
     }
 
     public static void setSelectedLang(Context ctx, String langCode) {

@@ -175,19 +175,19 @@ public class MainActivity extends Activity {
         title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         header.addView(title);
 
-        btnLang = makeText("🌍", 13, C_TEXT, uiBold);
+        btnLang = makeText("🌐", 13, C_TEXT, uiBold);
         btnLang.setGravity(Gravity.CENTER);
         btnLang.setPadding(dp(9), dp(5), dp(9), dp(5));
         btnLang.setBackground(roundRect(C_CARD, C_BORDER, 1, 13));
         LinearLayout.LayoutParams langLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28));
         langLp.setMarginEnd(dp(6));
         btnLang.setLayoutParams(langLp);
-        btnLang.setOnClickListener(v -> showLanguageManagerDialog());
+        btnLang.setOnClickListener(v -> showUiLanguageDialog());
         header.addView(btnLang);
 
         badgeText = makeText("", 11, C_GOLD, uiBold);
         badgeText.setPadding(dp(10), dp(5), dp(10), dp(5));
-        badgeText.setOnClickListener(v -> showLanguageManagerDialog());
+        badgeText.setOnClickListener(v -> showSpeechLanguageDialog());
         header.addView(badgeText);
 
         TextView infoBtn = makeText("i", 12, C_MUTED, uiBold);
@@ -199,6 +199,36 @@ public class MainActivity extends Activity {
         infoBtn.setOnClickListener(v -> showAboutDialog());
         header.addView(infoBtn);
         root.addView(header);
+
+        // === CLEAR LANGUAGE HINT BANNER ===
+        android.content.SharedPreferences hintPrefs = getSharedPreferences("babaramin_global_ui", MODE_PRIVATE);
+        if (!hintPrefs.getBoolean("lang_hint_dismissed", false)) {
+            LinearLayout hintBar = new LinearLayout(this);
+            hintBar.setOrientation(LinearLayout.HORIZONTAL);
+            hintBar.setGravity(Gravity.CENTER_VERTICAL);
+            hintBar.setPadding(dp(12), dp(6), dp(10), dp(6));
+            hintBar.setBackground(roundRect(Color.parseColor("#1D1A36"), C_BORDER, 1, 10));
+            LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hLp.setMargins(dp(12), 0, dp(12), dp(6));
+            hintBar.setLayoutParams(hLp);
+
+            String hintTxt = I18n.isRtlUi(this)
+                    ? "برای تغییر زبان برنامه بزن روی 🌐 — برای تغییر زبان ویدیو بزن روی 🎙"
+                    : "Tap 🌐 for App Language — Tap 🎙 for Video Speech Language";
+            TextView hTv = makeText(hintTxt, 10, C_BLUE, uiBold);
+            hTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            hintBar.addView(hTv);
+
+            TextView closeHint = makeText("✕", 11, C_MUTED, uiBold);
+            closeHint.setPadding(dp(8), dp(2), dp(4), dp(2));
+            closeHint.setOnClickListener(v -> {
+                hintBar.setVisibility(View.GONE);
+                hintPrefs.edit().putBoolean("lang_hint_dismissed", true).apply();
+            });
+            hintBar.addView(closeHint);
+            root.addView(hintBar);
+        }
 
         // === VIDEO STAGE + TRUE WYSIWYG OVERLAY (ZERO BLACK SIDEBARS) ===
         LinearLayout stageWrap = new LinearLayout(this);
@@ -616,10 +646,19 @@ public class MainActivity extends Activity {
         quotaInfoText.setPadding(0, 0, 0, dp(8));
         qCard.addView(quotaInfoText);
 
-        TextView btnLangPanel = makePillBtn("🌍 " + I18n.t(this, "models_title") + " / " + I18n.t(this, "ui_lang_title"), C_GOLD, C_BG, 0);
-        btnLangPanel.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
-        btnLangPanel.setOnClickListener(v -> showLanguageManagerDialog());
-        qCard.addView(btnLangPanel);
+        LinearLayout twoBtns = new LinearLayout(this);
+        twoBtns.setOrientation(LinearLayout.HORIZONTAL);
+        TextView btnUiL = makePillBtn("🌐 " + I18n.t(this, "ui_lang_title"), C_CARD, C_TEXT, C_BORDER);
+        TextView btnAsrL = makePillBtn("🎙 " + I18n.t(this, "models_title"), C_GOLD, C_BG, 0);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        hlp.setMargins(dp(3), 0, dp(3), 0);
+        btnUiL.setLayoutParams(hlp);
+        btnAsrL.setLayoutParams(hlp);
+        btnUiL.setOnClickListener(v -> showUiLanguageDialog());
+        btnAsrL.setOnClickListener(v -> showSpeechLanguageDialog());
+        twoBtns.addView(btnUiL);
+        twoBtns.addView(btnAsrL);
+        qCard.addView(twoBtns);
         col.addView(qCard);
 
         sv.addView(col);
@@ -675,7 +714,7 @@ public class MainActivity extends Activity {
     private void refreshAllVisualStates() {
         style.watermark = false;
         ModelCatalog.LangPack activeLp = ModelCatalog.findByCode(ModelCatalog.getSelectedLang(this));
-        badgeText.setText(activeLp.flag + " " + activeLp.langCode.toUpperCase(Locale.US));
+        badgeText.setText("🎙 " + activeLp.flag + " " + activeLp.langCode.toUpperCase(Locale.US));
         badgeText.setTextColor(C_BG);
         badgeText.setBackground(roundRect(C_GOLD, 0, 0, 14));
         quotaInfoText.setText(I18n.t(this, "badge_free") + " • " + activeLp.displayLabel());
@@ -758,7 +797,7 @@ public class MainActivity extends Activity {
         }
         ModelCatalog.LangPack lp = ModelCatalog.findByCode(ModelCatalog.getSelectedLang(this));
         if (!ModelCatalog.isAvailableOffline(this, lp)) {
-            showLanguageManagerDialog();
+            showSpeechLanguageDialog();
             Toast.makeText(this, I18n.t(this, "download") + ": " + lp.nativeName + " (~" + lp.sizeMb + " MB)", Toast.LENGTH_LONG).show();
             return;
         }
@@ -962,7 +1001,39 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void showLanguageManagerDialog() {
+    private void showUiLanguageDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(14), dp(16), dp(12));
+        box.setBackgroundColor(C_SURFACE);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("🌐 " + I18n.t(this, "ui_lang_title"))
+                .setView(box)
+                .setNegativeButton("OK", null)
+                .create();
+
+        String curUi = I18n.getUiLang(this);
+        for (int i = 0; i < I18n.SUPPORTED.length; i++) {
+            final String code = I18n.SUPPORTED[i];
+            boolean active = code.equals(curUi);
+            TextView btn = makePillBtn(I18n.SUPPORTED_LABELS[i] + (active ? "  ✓" : ""),
+                    active ? C_GOLD : C_CARD, active ? C_BG : C_TEXT, active ? 0 : C_BORDER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+            lp.bottomMargin = dp(7);
+            btn.setLayoutParams(lp);
+            btn.setOnClickListener(v -> {
+                I18n.setUiLang(this, code);
+                dialog.dismiss();
+                recreate();
+            });
+            box.addView(btn);
+        }
+        dialog.show();
+    }
+
+    private void showSpeechLanguageDialog() {
         ScrollView sv = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -971,40 +1042,11 @@ public class MainActivity extends Activity {
         sv.addView(box);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("🌍 " + I18n.t(this, "models_title"))
+                .setTitle("🎙 " + I18n.t(this, "models_title"))
                 .setView(sv)
                 .setNegativeButton("OK", null)
                 .create();
 
-        // === Section 1: UI Language ===
-        box.addView(makeSectionLabel(I18n.t(this, "ui_lang_title")));
-        LinearLayout uiGrid = new LinearLayout(this);
-        uiGrid.setOrientation(LinearLayout.VERTICAL);
-        String curUi = I18n.getUiLang(this);
-        for (int i = 0; i < I18n.SUPPORTED.length; i += 2) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int j = 0; j < 2 && (i + j) < I18n.SUPPORTED.length; j++) {
-                final String code = I18n.SUPPORTED[i + j];
-                boolean active = code.equals(curUi);
-                TextView btn = makePillBtn(I18n.SUPPORTED_LABELS[i + j],
-                        active ? C_GOLD : C_CARD, active ? C_BG : C_TEXT, active ? 0 : C_BORDER);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(38), 1f);
-                lp.setMargins(dp(3), dp(3), dp(3), dp(3));
-                btn.setLayoutParams(lp);
-                btn.setOnClickListener(v -> {
-                    I18n.setUiLang(this, code);
-                    dialog.dismiss();
-                    recreate();
-                });
-                row.addView(btn);
-            }
-            uiGrid.addView(row);
-        }
-        box.addView(uiGrid);
-
-        // === Section 2: Speech Recognition Language Models ===
-        box.addView(makeSectionLabel(I18n.t(this, "models_title") + " (TinyASR • Offline)"));
         String curAsr = ModelCatalog.getSelectedLang(this);
 
         for (final ModelCatalog.LangPack lp : ModelCatalog.ALL) {

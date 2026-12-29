@@ -172,12 +172,11 @@ public class I18n {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String saved = sp.getString(KEY_UI_LANG, null);
         if (saved != null && DICT.containsKey(saved)) return saved;
-        String sys = Locale.getDefault().getLanguage().toLowerCase(Locale.US);
-        return DICT.containsKey(sys) ? sys : "en";
+        return "fa";
     }
 
     public static void setUiLang(Context ctx, String code) {
-        if (!DICT.containsKey(code)) code = "en";
+        if (!DICT.containsKey(code)) code = "fa";
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putString(KEY_UI_LANG, code).apply();
     }
