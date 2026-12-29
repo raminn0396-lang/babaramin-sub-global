@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -19,14 +20,15 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.VideoView;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -35,57 +37,82 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.GZIPInputStream;
 
 public class MainActivity extends Activity {
     private static final int REQ_PICK_VIDEO = 4001;
 
-    private static final int C_BG = Color.parseColor("#0A0D14");
-    private static final int C_SURFACE = Color.parseColor("#131823");
-    private static final int C_CARD = Color.parseColor("#1B2232");
-    private static final int C_BORDER = Color.parseColor("#2A344B");
-    private static final int C_GOLD = Color.parseColor("#F5C428");
+    // Refined Studio Dark Palette
+    private static final int C_BG = Color.parseColor("#09090B");
+    private static final int C_SURFACE = Color.parseColor("#121217");
+    private static final int C_CARD = Color.parseColor("#1B1B23");
+    private static final int C_CARD_HI = Color.parseColor("#252216");
+    private static final int C_BORDER = Color.parseColor("#272733");
+    private static final int C_GOLD = Color.parseColor("#F5B82E");
     private static final int C_BLUE = Color.parseColor("#38BDF8");
-    private static final int C_GREEN = Color.parseColor("#16A34A");
-    private static final int C_TEXT = Color.parseColor("#F8FAFC");
-    private static final int C_MUTED = Color.parseColor("#94A3B8");
+    private static final int C_GREEN = Color.parseColor("#10B981");
+    private static final int C_RED = Color.parseColor("#EF4444");
+    private static final int C_TEXT = Color.parseColor("#FAFAFA");
+    private static final int C_MUTED = Color.parseColor("#9CA3AF");
+    private static final int C_TRACK = Color.parseColor("#242430");
 
     private BillingManager billing;
     private String loadedModelFileName = "";
-    private TextView btnLang;
     private StyleConfig style = new StyleConfig();
     private List<SubtitleLine> lines = new ArrayList<>();
 
     private Typeface uiRegular, uiBold;
-    private Map<StyleConfig.FontChoice, Typeface> subFonts = new HashMap<>();
+    private final Map<StyleConfig.FontChoice, Typeface> subFonts = new HashMap<>();
 
+    // Stage & Transport
     private FrameLayout videoStage, tabContent;
     private VideoView videoView;
     private SubtitleOverlayView overlayView;
-    private TextView timeLabel, playBtn, expandBtn, statusBanner, badgeText;
+    private LinearLayout emptyStageOverlay;
+    private TextView timeLabel, playBtn, expandBtn, langPillBtn;
     private SeekBar videoSeek;
-    private ProgressBar exportProgress;
 
-    // 4 CapCut-style tabs
+    // Prominent Custom Progress Card (ASR)
+    private LinearLayout asrProgressCard;
+    private TextView asrStageLabel, asrPctLabel, asrCancelBtn;
+    private FrameLayout asrBarTrack;
+    private View asrBarFill;
+    private int currentAsrPct = 0;
+
+    // Prominent Custom Progress Bar (Export)
+    private FrameLayout exportBarTrack;
+    private View exportBarFill;
+    private TextView exportPctLabel;
+    private int currentExportPct = 0;
+
+    // 4 Clean Studio Tabs
     private View panelLines, panelPresets, panelFonts, panelExport;
     private TextView tabLines, tabPresets, tabFonts, tabExport;
     private LinearLayout linesContainer;
-    private TextView btnRunAsr, btnExportMp4, exportStatusText, quotaInfoText;
+    private TextView btnRunAsr, btnPickNew, btnExportMp4, exportStatusText, quotaInfoText;
     private TextView btnSyncToggle, sizeValLabel, posValLabel;
+    private SeekBar sizeSeekBar, posSeekBar;
 
-    // Active state visuals
-    private Map<StyleConfig.CaptionPreset, View> presetCards = new HashMap<>();
-    private Map<StyleConfig.FontChoice, TextView> fontCards = new HashMap<>();
-    private Map<StyleConfig.QualityMode, TextView> qualChips = new HashMap<>();
-    private Map<Integer, View> colorSwatches = new HashMap<>();
+    // Active state maps
+    private final Map<StyleConfig.CaptionPreset, View> presetCards = new HashMap<>();
+    private final Map<StyleConfig.FontChoice, TextView> fontCards = new HashMap<>();
+    private final Map<StyleConfig.QualityMode, TextView> qualChips = new HashMap<>();
+    private final Map<Integer, View> colorSwatches = new HashMap<>();
+    private final List<View> lineCardViews = new ArrayList<>();
+    private int lastHighlightedLine = -1;
 
+    // Session & Playback State
     private Uri selectedVideoUri = null;
     private double videoDurationSec = 0.0;
     private int srcVideoW = 9, srcVideoH = 16;
+    private int savedPlayPosMs = 0;
     private boolean expandedPreview = false;
     private long nativeHandle = 0;
     private boolean userSeeking = false;
     private int activeTab = 0;
+    private volatile boolean isTranscribing = false;
+    private AtomicBoolean cancelAsrFlag = new AtomicBoolean(false);
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable ticker = new Runnable() {
@@ -95,6 +122,7 @@ public class MainActivity extends Activity {
             if (videoView != null && selectedVideoUri != null) {
                 int posMs = videoView.getCurrentPosition();
                 int durMs = videoView.getDuration();
+                if (posMs > 0) savedPlayPosMs = posMs;
                 sec = posMs / 1000.0;
                 if (durMs > 0) {
                     if (!userSeeking) {
@@ -103,7 +131,8 @@ public class MainActivity extends Activity {
                     }
                     timeLabel.setText(SubtitleLine.fmtShort(sec) + " / " + SubtitleLine.fmtShort(durMs / 1000.0));
                 }
-                playBtn.setText(videoView.isPlaying() ? "⏸" : "▶");
+                playBtn.setText(videoView.isPlaying() ? "❚❚" : "▶");
+                highlightActiveLine(sec);
             }
             boolean showSample = (activeTab == 1 || activeTab == 2) && (videoView == null || !videoView.isPlaying());
             if (overlayView != null) {
@@ -133,11 +162,63 @@ public class MainActivity extends Activity {
             subFonts.put(fc, loadFont(fc.assetPath, fc.isVariable));
         }
 
+        // Restore previous session BEFORE building UI so style sliders & video load immediately
+        SessionStore.SessionData restored = SessionStore.load(this, style);
+
         buildUi();
+        if (restored != null && restored.videoUri != null) {
+            selectedVideoUri = restored.videoUri;
+            videoDurationSec = restored.durationSec;
+            srcVideoW = restored.srcW;
+            srcVideoH = restored.srcH;
+            savedPlayPosMs = restored.lastPositionMs;
+            lines = restored.lines;
+            attachVideoUri(selectedVideoUri, savedPlayPosMs);
+            renderLinesList();
+            Toast.makeText(this, I18n.t(this, "status_restored") + " ✓", Toast.LENGTH_SHORT).show();
+        }
+
         updateVideoStageSize();
         refreshAllVisualStates();
         switchTab(0);
         handler.post(ticker);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (videoView != null && selectedVideoUri != null) {
+            int pos = videoView.getCurrentPosition();
+            if (pos > 0) savedPlayPosMs = pos;
+            if (videoView.isPlaying()) videoView.pause();
+        }
+        persistSessionAsync();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (videoView != null && selectedVideoUri != null) {
+            final int targetMs = Math.max(120, savedPlayPosMs);
+            handler.postDelayed(() -> {
+                if (videoView != null && selectedVideoUri != null && !videoView.isPlaying()) {
+                    try {
+                        videoView.seekTo(targetMs);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }, 150);
+        }
+    }
+
+    private void persistSessionAsync() {
+        final Uri u = selectedVideoUri;
+        final double dur = videoDurationSec;
+        final int w = srcVideoW;
+        final int h = srcVideoH;
+        final int pos = savedPlayPosMs;
+        final List<SubtitleLine> copy = new ArrayList<>(lines);
+        new Thread(() -> SessionStore.save(this, u, dur, w, h, pos, copy, style)).start();
     }
 
     private Typeface loadFont(String path, boolean isVariable) {
@@ -165,81 +246,44 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(C_BG);
         root.setLayoutDirection(I18n.isRtlUi(this) ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
 
-        // === TOP HEADER ===
+        // === CLEAN MINIMAL TOP APP BAR ===
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(16), dp(12), dp(16), dp(8));
+        header.setPadding(dp(16), dp(10), dp(16), dp(8));
 
-        TextView title = makeText(I18n.t(this, "app_title"), 17, C_TEXT, uiBold);
+        TextView title = makeText(I18n.t(this, "app_title"), 16, C_TEXT, uiBold);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         header.addView(title);
 
-        btnLang = makeText("🌐", 13, C_TEXT, uiBold);
-        btnLang.setGravity(Gravity.CENTER);
-        btnLang.setPadding(dp(9), dp(5), dp(9), dp(5));
-        btnLang.setBackground(roundRect(C_CARD, C_BORDER, 1, 13));
-        LinearLayout.LayoutParams langLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28));
-        langLp.setMarginEnd(dp(6));
-        btnLang.setLayoutParams(langLp);
-        btnLang.setOnClickListener(v -> showUiLanguageDialog());
-        header.addView(btnLang);
-
-        badgeText = makeText("", 11, C_GOLD, uiBold);
-        badgeText.setPadding(dp(10), dp(5), dp(10), dp(5));
-        badgeText.setOnClickListener(v -> showSpeechLanguageDialog());
-        header.addView(badgeText);
+        // Single unified Language pill (Speech + App UI)
+        langPillBtn = makeText("", 11, C_TEXT, uiBold);
+        langPillBtn.setGravity(Gravity.CENTER);
+        langPillBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        langPillBtn.setBackground(roundRect(C_CARD, C_BORDER, 1, 18));
+        langPillBtn.setOnClickListener(v -> showUnifiedLanguageSheet());
+        header.addView(langPillBtn);
 
         TextView infoBtn = makeText("i", 12, C_MUTED, uiBold);
         infoBtn.setGravity(Gravity.CENTER);
-        infoBtn.setBackground(roundRect(C_CARD, C_BORDER, 1, 13));
-        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(dp(26), dp(26));
-        infoLp.setMarginStart(dp(6));
+        infoBtn.setBackground(roundRect(C_CARD, C_BORDER, 1, 15));
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(dp(30), dp(30));
+        infoLp.setMarginStart(dp(8));
         infoBtn.setLayoutParams(infoLp);
         infoBtn.setOnClickListener(v -> showAboutDialog());
         header.addView(infoBtn);
         root.addView(header);
 
-        // === CLEAR LANGUAGE HINT BANNER ===
-        android.content.SharedPreferences hintPrefs = getSharedPreferences("babaramin_global_ui", MODE_PRIVATE);
-        if (!hintPrefs.getBoolean("lang_hint_dismissed", false)) {
-            LinearLayout hintBar = new LinearLayout(this);
-            hintBar.setOrientation(LinearLayout.HORIZONTAL);
-            hintBar.setGravity(Gravity.CENTER_VERTICAL);
-            hintBar.setPadding(dp(12), dp(6), dp(10), dp(6));
-            hintBar.setBackground(roundRect(Color.parseColor("#1D1A36"), C_BORDER, 1, 10));
-            LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            hLp.setMargins(dp(12), 0, dp(12), dp(6));
-            hintBar.setLayoutParams(hLp);
-
-            String hintTxt = I18n.isRtlUi(this)
-                    ? "برای تغییر زبان برنامه بزن روی 🌐 — برای تغییر زبان ویدیو بزن روی 🎙"
-                    : "Tap 🌐 for App Language — Tap 🎙 for Video Speech Language";
-            TextView hTv = makeText(hintTxt, 10, C_BLUE, uiBold);
-            hTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            hintBar.addView(hTv);
-
-            TextView closeHint = makeText("✕", 11, C_MUTED, uiBold);
-            closeHint.setPadding(dp(8), dp(2), dp(4), dp(2));
-            closeHint.setOnClickListener(v -> {
-                hintBar.setVisibility(View.GONE);
-                hintPrefs.edit().putBoolean("lang_hint_dismissed", true).apply();
-            });
-            hintBar.addView(closeHint);
-            root.addView(hintBar);
-        }
-
-        // === VIDEO STAGE + TRUE WYSIWYG OVERLAY (ZERO BLACK SIDEBARS) ===
+        // === CINEMA PREVIEW STAGE ===
         LinearLayout stageWrap = new LinearLayout(this);
         stageWrap.setOrientation(LinearLayout.VERTICAL);
         stageWrap.setGravity(Gravity.CENTER_HORIZONTAL);
-        stageWrap.setPadding(dp(12), 0, dp(12), dp(4));
+        stageWrap.setPadding(dp(14), dp(2), dp(14), dp(4));
 
         videoStage = new FrameLayout(this);
-        videoStage.setBackground(roundRect(Color.BLACK, C_BORDER, 1, 16));
+        videoStage.setBackground(roundRect(Color.parseColor("#0E0E13"), C_BORDER, 1, 18));
         videoStage.setClipToOutline(true);
-        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(dp(190), dp(330));
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(dp(190), dp(310));
         stLp.gravity = Gravity.CENTER_HORIZONTAL;
         videoStage.setLayoutParams(stLp);
 
@@ -251,31 +295,75 @@ public class MainActivity extends Activity {
         videoStage.addView(overlayView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Modern Empty-State Overlay (shown when no video is loaded)
+        emptyStageOverlay = new LinearLayout(this);
+        emptyStageOverlay.setOrientation(LinearLayout.VERTICAL);
+        emptyStageOverlay.setGravity(Gravity.CENTER);
+        emptyStageOverlay.setPadding(dp(16), dp(16), dp(16), dp(16));
+        emptyStageOverlay.setBackgroundColor(Color.parseColor("#111117"));
+
+        TextView plusCircle = makeText("+", 26, C_BG, uiBold);
+        plusCircle.setGravity(Gravity.CENTER);
+        plusCircle.setBackground(circleBg(C_GOLD));
+        LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        pcLp.bottomMargin = dp(12);
+        plusCircle.setLayoutParams(pcLp);
+        emptyStageOverlay.addView(plusCircle);
+
+        TextView emptyTitle = makeText(I18n.t(this, "empty_stage_title"), 13, C_TEXT, uiBold);
+        emptyTitle.setGravity(Gravity.CENTER);
+        emptyStageOverlay.addView(emptyTitle);
+
+        TextView emptySub = makeText(I18n.t(this, "empty_stage_sub"), 10, C_MUTED, uiRegular);
+        emptySub.setGravity(Gravity.CENTER);
+        emptySub.setPadding(0, dp(4), 0, 0);
+        emptyStageOverlay.addView(emptySub);
+
+        videoStage.addView(emptyStageOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Subtle floating fullscreen toggle button
+        expandBtn = makeText("⛶", 13, C_TEXT, uiBold);
+        expandBtn.setGravity(Gravity.CENTER);
+        expandBtn.setBackground(roundRect(Color.argb(170, 18, 18, 24), C_BORDER, 1, 10));
+        FrameLayout.LayoutParams exLp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.END);
+        exLp.setMargins(dp(8), dp(8), dp(8), dp(8));
+        expandBtn.setLayoutParams(exLp);
+        expandBtn.setOnClickListener(v -> {
+            expandedPreview = !expandedPreview;
+            updateVideoStageSize();
+        });
+        videoStage.addView(expandBtn);
+
         videoStage.setOnClickListener(v -> togglePlay());
         stageWrap.addView(videoStage);
 
-        // Player bar
+        // === CLEAN TRANSPORT BAR ===
         LinearLayout playerBar = new LinearLayout(this);
         playerBar.setOrientation(LinearLayout.HORIZONTAL);
         playerBar.setGravity(Gravity.CENTER_VERTICAL);
         playerBar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         playerBar.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        playerBar.setPadding(dp(4), dp(6), dp(4), dp(2));
+        playerBar.setPadding(dp(2), dp(8), dp(2), dp(4));
 
-        playBtn = makeText("▶", 13, C_BG, uiBold);
+        playBtn = makeText("▶", 12, C_BG, uiBold);
         playBtn.setGravity(Gravity.CENTER);
-        playBtn.setBackground(roundRect(C_GOLD, 0, 0, 15));
-        playBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(28)));
+        playBtn.setBackground(circleBg(C_GOLD));
+        playBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
         playBtn.setOnClickListener(v -> togglePlay());
         playerBar.addView(playBtn);
 
         videoSeek = new SeekBar(this);
-        videoSeek.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        styleSeekBar(videoSeek);
+        LinearLayout.LayoutParams skLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        skLp.setMargins(dp(6), 0, dp(6), 0);
+        videoSeek.setLayoutParams(skLp);
         videoSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
                 if (fromUser && selectedVideoUri != null) {
                     videoView.seekTo(p);
+                    savedPlayPosMs = p;
                 }
             }
             @Override public void onStartTrackingTouch(SeekBar sb) { userSeeking = true; }
@@ -284,42 +372,77 @@ public class MainActivity extends Activity {
         playerBar.addView(videoSeek);
 
         timeLabel = makeText("00:00 / 00:00", 11, C_MUTED, uiRegular);
-        timeLabel.setPadding(0, 0, dp(6), 0);
+        timeLabel.setPadding(dp(2), 0, dp(2), 0);
         playerBar.addView(timeLabel);
-
-        expandBtn = makeText("⛶", 14, C_TEXT, uiBold);
-        expandBtn.setGravity(Gravity.CENTER);
-        expandBtn.setBackground(roundRect(C_CARD, C_BORDER, 1, 10));
-        expandBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(32), dp(28)));
-        expandBtn.setOnClickListener(v -> {
-            expandedPreview = !expandedPreview;
-            updateVideoStageSize();
-        });
-        playerBar.addView(expandBtn);
         stageWrap.addView(playerBar);
 
-        statusBanner = makeText("یک ویدیوی فارسی از گالری انتخاب کن", 11, C_BLUE, uiRegular);
-        statusBanner.setGravity(Gravity.CENTER);
-        statusBanner.setPadding(dp(6), dp(1), dp(6), dp(4));
-        stageWrap.addView(statusBanner);
+        // === PROMINENT CUSTOM LIVE PROGRESS CARD ===
+        asrProgressCard = new LinearLayout(this);
+        asrProgressCard.setOrientation(LinearLayout.VERTICAL);
+        asrProgressCard.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 14));
+        asrProgressCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams pcCardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pcCardLp.setMargins(0, dp(4), 0, dp(4));
+        asrProgressCard.setLayoutParams(pcCardLp);
+
+        LinearLayout pTopRow = new LinearLayout(this);
+        pTopRow.setOrientation(LinearLayout.HORIZONTAL);
+        pTopRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        asrStageLabel = makeText("", 12, C_TEXT, uiBold);
+        asrStageLabel.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        pTopRow.addView(asrStageLabel);
+
+        asrPctLabel = makeText("0%", 13, C_GOLD, uiBold);
+        asrPctLabel.setPadding(dp(8), 0, dp(8), 0);
+        pTopRow.addView(asrPctLabel);
+
+        asrCancelBtn = makeText(I18n.t(this, "cancel"), 11, C_RED, uiBold);
+        asrCancelBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+        asrCancelBtn.setBackground(roundRect(Color.parseColor("#2A1518"), C_RED, 1, 10));
+        asrCancelBtn.setOnClickListener(v -> cancelAsrFlag.set(true));
+        pTopRow.addView(asrCancelBtn);
+        asrProgressCard.addView(pTopRow);
+
+        // Custom guaranteed-visible rounded horizontal bar (10dp tall)
+        asrBarTrack = new FrameLayout(this);
+        asrBarTrack.setBackground(roundRect(C_TRACK, 0, 0, 6));
+        LinearLayout.LayoutParams btLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+        btLp.topMargin = dp(8);
+        asrBarTrack.setLayoutParams(btLp);
+
+        asrBarFill = new View(this);
+        asrBarFill.setBackground(roundRect(C_GOLD, 0, 0, 6));
+        asrBarFill.setLayoutParams(new FrameLayout.LayoutParams(dp(8), ViewGroup.LayoutParams.MATCH_PARENT));
+        asrBarTrack.addView(asrBarFill);
+        asrBarTrack.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> updateCustomBar(asrBarTrack, asrBarFill, currentAsrPct));
+
+        asrProgressCard.addView(asrBarTrack);
+        asrProgressCard.setVisibility(View.GONE);
+        stageWrap.addView(asrProgressCard);
 
         root.addView(stageWrap);
 
-        // === 4-TAB CAPCUT BAR ===
-        LinearLayout tabBar = new LinearLayout(this);
-        tabBar.setOrientation(LinearLayout.HORIZONTAL);
-        tabBar.setBackgroundColor(C_SURFACE);
-        tabBar.setPadding(dp(8), dp(6), dp(8), dp(6));
+        // === SLEEK SEGMENTED 4-TAB BAR ===
+        LinearLayout tabShell = new LinearLayout(this);
+        tabShell.setOrientation(LinearLayout.HORIZONTAL);
+        tabShell.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 14));
+        tabShell.setPadding(dp(4), dp(4), dp(4), dp(4));
+        LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tsLp.setMargins(dp(14), dp(4), dp(14), dp(6));
+        tabShell.setLayoutParams(tsLp);
 
-        tabLines = makeTabBtn("📝 متن", 0);
-        tabPresets = makeTabBtn("✨ طرح (۲۲)", 1);
-        tabFonts = makeTabBtn("🔤 فونت (۲۶)", 2);
-        tabExport = makeTabBtn("🎬 خروجی", 3);
-        tabBar.addView(tabLines);
-        tabBar.addView(tabPresets);
-        tabBar.addView(tabFonts);
-        tabBar.addView(tabExport);
-        root.addView(tabBar);
+        tabLines = makeTabBtn(I18n.t(this, "tab_text"), 0);
+        tabPresets = makeTabBtn(I18n.t(this, "tab_style"), 1);
+        tabFonts = makeTabBtn(I18n.t(this, "tab_font"), 2);
+        tabExport = makeTabBtn(I18n.t(this, "tab_export"), 3);
+        tabShell.addView(tabLines);
+        tabShell.addView(tabPresets);
+        tabShell.addView(tabFonts);
+        tabShell.addView(tabExport);
+        root.addView(tabShell);
 
         // === TAB CONTENT ===
         tabContent = new FrameLayout(this);
@@ -341,27 +464,55 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
+    private void setAsrProgress(int pct, String stageText) {
+        currentAsrPct = Math.max(0, Math.min(100, pct));
+        asrProgressCard.setVisibility(View.VISIBLE);
+        asrStageLabel.setText(stageText);
+        asrPctLabel.setText(currentAsrPct + "%");
+        updateCustomBar(asrBarTrack, asrBarFill, currentAsrPct);
+    }
+
+    private void setExportProgress(int pct, String label) {
+        currentExportPct = Math.max(0, Math.min(100, pct));
+        exportPctLabel.setText(currentExportPct + "%");
+        exportStatusText.setText(label);
+        updateCustomBar(exportBarTrack, exportBarFill, currentExportPct);
+    }
+
+    private void updateCustomBar(FrameLayout track, View fill, int pct) {
+        if (track == null || fill == null) return;
+        int trackW = track.getWidth();
+        if (trackW <= 0) return;
+        int fillW = pct <= 0 ? 0 : Math.max(dp(10), Math.round(trackW * (pct / 100f)));
+        ViewGroup.LayoutParams lp = fill.getLayoutParams();
+        if (lp.width != fillW) {
+            lp.width = fillW;
+            fill.setLayoutParams(lp);
+        }
+    }
+
     private View buildLinesPanel() {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(dp(12), dp(10), dp(12), dp(8));
+        wrap.setPadding(dp(14), dp(4), dp(14), dp(8));
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        aLp.bottomMargin = dp(8);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        aLp.bottomMargin = dp(10);
         actions.setLayoutParams(aLp);
 
-        TextView btnPick = makePillBtn(I18n.t(this, "pick_video"), C_CARD, C_TEXT, C_BORDER);
+        btnPickNew = makePillBtn(I18n.t(this, "new_video"), C_CARD, C_TEXT, C_BORDER);
         btnRunAsr = makePillBtn(I18n.t(this, "generate"), C_GOLD, C_BG, 0);
-        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        half.setMargins(dp(4), 0, dp(4), 0);
-        btnPick.setLayoutParams(half);
-        btnRunAsr.setLayoutParams(half);
-        btnPick.setOnClickListener(v -> pickVideo());
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        lp1.setMarginEnd(dp(8));
+        btnPickNew.setLayoutParams(lp1);
+        btnRunAsr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.45f));
+
+        btnPickNew.setOnClickListener(v -> pickVideo());
         btnRunAsr.setOnClickListener(v -> startTranscription());
-        actions.addView(btnPick);
+        actions.addView(btnPickNew);
         actions.addView(btnRunAsr);
         wrap.addView(actions);
 
@@ -380,23 +531,22 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(12), dp(10), dp(12), dp(18));
+        col.setPadding(dp(14), dp(4), dp(14), dp(18));
 
-        // Real-time speech-synced word reveal toggle (ON by default!)
         btnSyncToggle = makePillBtn("", C_CARD, C_TEXT, C_BORDER);
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
         tLp.bottomMargin = dp(10);
         btnSyncToggle.setLayoutParams(tLp);
         btnSyncToggle.setOnClickListener(v -> {
             style.syncWordReveal = !style.syncWordReveal;
             refreshAllVisualStates();
+            persistSessionAsync();
         });
         col.addView(btnSyncToggle);
 
-        col.addView(makeSectionLabel("۲۲ طرح و انیمیشن آماده شبیه کپ‌کات (لمس کن و زنده روی ویدیو ببین)"));
+        col.addView(makeSectionLabel(I18n.t(this, "presets_label")));
 
-        // 2-column grid of all 22 presets
         StyleConfig.CaptionPreset[] all = StyleConfig.CaptionPreset.values();
         for (int i = 0; i < all.length; i += 2) {
             LinearLayout row = new LinearLayout(this);
@@ -425,14 +575,14 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(10), dp(10), dp(10), dp(10));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(50), 1f);
         lp.setMargins(dp(4), 0, dp(4), 0);
         card.setLayoutParams(lp);
 
         View dot = new View(this);
-        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(10), dp(10));
-        dLp.setMarginEnd(dp(8));
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(12), dp(12));
+        dLp.setMarginEnd(dp(10));
         dot.setLayoutParams(dLp);
         dot.setBackground(circleSwatch(Color.parseColor(preset.accentHex), false));
         card.addView(dot);
@@ -445,6 +595,7 @@ public class MainActivity extends Activity {
             style.preset = preset;
             style.useCustomColor = false;
             refreshAllVisualStates();
+            persistSessionAsync();
         });
         presetCards.put(preset, card);
         return card;
@@ -454,64 +605,79 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(12), dp(8), dp(12), dp(18));
+        col.setPadding(dp(14), dp(4), dp(14), dp(18));
 
-        // Sliders at top for quick live adjustment
+        // Grouped Controls Card
+        LinearLayout ctrlCard = new LinearLayout(this);
+        ctrlCard.setOrientation(LinearLayout.VERTICAL);
+        ctrlCard.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 16));
+        ctrlCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ccLp.bottomMargin = dp(12);
+        ctrlCard.setLayoutParams(ccLp);
+
+        // Text Size
         LinearLayout sizeHead = new LinearLayout(this);
         sizeHead.setOrientation(LinearLayout.HORIZONTAL);
-        TextView sLbl = makeSectionLabel("اندازه متن");
+        TextView sLbl = makeText(I18n.t(this, "size_label"), 12, C_TEXT, uiBold);
         sLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        sizeValLabel = makeText("22", 12, C_GOLD, uiBold);
-        sizeValLabel.setPadding(0, dp(8), 0, dp(2));
+        sizeValLabel = makeText(String.valueOf((int) style.textSizeSp), 12, C_GOLD, uiBold);
         sizeHead.addView(sLbl);
         sizeHead.addView(sizeValLabel);
-        col.addView(sizeHead);
+        ctrlCard.addView(sizeHead);
 
-        SeekBar sizeSeek = new SeekBar(this);
-        sizeSeek.setMax(20);
-        sizeSeek.setProgress((int) (style.textSizeSp - 14));
-        sizeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        sizeSeekBar = new SeekBar(this);
+        styleSeekBar(sizeSeekBar);
+        sizeSeekBar.setMax(20);
+        sizeSeekBar.setProgress(Math.max(0, Math.min(20, (int) (style.textSizeSp - 14))));
+        sizeSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
                 style.textSizeSp = 14 + p;
                 sizeValLabel.setText(String.valueOf((int) style.textSizeSp));
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {}
-            @Override public void onStopTrackingTouch(SeekBar sb) {}
+            @Override public void onStopTrackingTouch(SeekBar sb) { persistSessionAsync(); }
         });
-        col.addView(sizeSeek);
+        ctrlCard.addView(sizeSeekBar);
 
+        // Vertical Position
         LinearLayout posHead = new LinearLayout(this);
         posHead.setOrientation(LinearLayout.HORIZONTAL);
-        TextView pLbl = makeSectionLabel("ارتفاع زیرنویس (بالا / پایین)");
+        posHead.setPadding(0, dp(8), 0, 0);
+        TextView pLbl = makeText(I18n.t(this, "pos_label"), 12, C_TEXT, uiBold);
         pLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        posValLabel = makeText("78%", 12, C_GOLD, uiBold);
-        posValLabel.setPadding(0, dp(8), 0, dp(2));
+        posValLabel = makeText(Math.round(style.verticalPos * 100f) + "%", 12, C_GOLD, uiBold);
         posHead.addView(pLbl);
         posHead.addView(posValLabel);
-        col.addView(posHead);
+        ctrlCard.addView(posHead);
 
-        SeekBar posSeek = new SeekBar(this);
-        posSeek.setMax(73);
-        posSeek.setProgress(Math.round(style.verticalPos * 100f) - 15);
-        posSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        posSeekBar = new SeekBar(this);
+        styleSeekBar(posSeekBar);
+        posSeekBar.setMax(73);
+        posSeekBar.setProgress(Math.max(0, Math.min(73, Math.round(style.verticalPos * 100f) - 15)));
+        posSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
                 int pct = 15 + p;
                 style.verticalPos = pct / 100f;
                 posValLabel.setText(pct + "%");
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {}
-            @Override public void onStopTrackingTouch(SeekBar sb) {}
+            @Override public void onStopTrackingTouch(SeekBar sb) { persistSessionAsync(); }
         });
-        col.addView(posSeek);
+        ctrlCard.addView(posSeekBar);
 
-        // Color swatches
-        col.addView(makeSectionLabel("رنگ دلخواه متن"));
+        // Color Swatches
+        TextView cLbl = makeText(I18n.t(this, "color_label"), 12, C_TEXT, uiBold);
+        cLbl.setPadding(0, dp(10), 0, dp(8));
+        ctrlCard.addView(cLbl);
+
         LinearLayout colorRow = new LinearLayout(this);
         colorRow.setOrientation(LinearLayout.HORIZONTAL);
-        colorRow.setPadding(0, dp(2), 0, dp(8));
+        colorRow.setGravity(Gravity.CENTER_VERTICAL);
         int[] palette = {
                 Color.WHITE,
-                Color.parseColor("#F5C428"),
+                Color.parseColor("#F5B82E"),
                 Color.parseColor("#38BDF8"),
                 Color.parseColor("#A3E635"),
                 Color.parseColor("#FB7185"),
@@ -520,21 +686,23 @@ public class MainActivity extends Activity {
         };
         for (int colVal : palette) {
             View sw = new View(this);
-            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(30), dp(30));
+            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(32), dp(32));
             swLp.setMargins(dp(5), 0, dp(5), 0);
             sw.setLayoutParams(swLp);
             sw.setOnClickListener(v -> {
                 style.customTextColor = colVal;
                 style.useCustomColor = true;
                 refreshAllVisualStates();
+                persistSessionAsync();
             });
             colorSwatches.put(colVal, sw);
             colorRow.addView(sw);
         }
-        col.addView(colorRow);
+        ctrlCard.addView(colorRow);
+        col.addView(ctrlCard);
 
-        // 2-column grid of ALL 26 Persian fonts (each rendered in its own real font!)
-        col.addView(makeSectionLabel("۲۶ فونت فارسی (هر فونت با شکل واقعی خودش)"));
+        // 2-column Font Gallery
+        col.addView(makeSectionLabel(I18n.t(this, "fonts_label")));
         StyleConfig.FontChoice[] fonts = StyleConfig.FontChoice.values();
         for (int i = 0; i < fonts.length; i += 2) {
             LinearLayout row = new LinearLayout(this);
@@ -559,13 +727,14 @@ public class MainActivity extends Activity {
         TextView tv = makeText(fc.label, 14, C_TEXT, subFonts.get(fc));
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
-        tv.setPadding(dp(8), dp(8), dp(8), dp(8));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        tv.setPadding(dp(10), dp(10), dp(10), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1f);
         lp.setMargins(dp(4), 0, dp(4), 0);
         tv.setLayoutParams(lp);
         tv.setOnClickListener(v -> {
             style.font = fc;
             refreshAllVisualStates();
+            persistSessionAsync();
         });
         fontCards.put(fc, tv);
         return tv;
@@ -575,42 +744,61 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(14), dp(12), dp(14), dp(18));
+        col.setPadding(dp(14), dp(4), dp(14), dp(18));
 
-        col.addView(makeSectionLabel("کیفیت خروجی (شتاب‌دهنده GPU سخت‌افزاری)"));
+        col.addView(makeSectionLabel(I18n.t(this, "quality_label")));
         LinearLayout qRow = new LinearLayout(this);
         qRow.setOrientation(LinearLayout.HORIZONTAL);
         for (StyleConfig.QualityMode qm : StyleConfig.QualityMode.values()) {
             TextView chip = makeText(qm.label, 13, C_TEXT, uiBold);
             chip.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
             lp.setMargins(dp(4), 0, dp(4), 0);
             chip.setLayoutParams(lp);
             chip.setOnClickListener(v -> {
                 style.quality = qm;
                 refreshAllVisualStates();
+                persistSessionAsync();
             });
             qualChips.put(qm, chip);
             qRow.addView(chip);
         }
         col.addView(qRow);
 
-        exportProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        exportProgress.setMax(100);
-        exportProgress.setProgress(0);
-        LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
-        prLp.topMargin = dp(16);
-        prLp.bottomMargin = dp(6);
-        exportProgress.setLayoutParams(prLp);
-        col.addView(exportProgress);
+        // Export Progress Card
+        LinearLayout exProgCard = new LinearLayout(this);
+        exProgCard.setOrientation(LinearLayout.VERTICAL);
+        exProgCard.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 14));
+        exProgCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams epLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        epLp.setMargins(0, dp(14), 0, dp(14));
+        exProgCard.setLayoutParams(epLp);
 
-        exportStatusText = makeText("آماده خروجی — صدای اصلی و زمان ویدیو ۱۰۰٪ هماهنگ", 12, C_MUTED, uiRegular);
-        exportStatusText.setGravity(Gravity.CENTER);
-        exportStatusText.setPadding(0, 0, 0, dp(12));
-        col.addView(exportStatusText);
+        LinearLayout epTop = new LinearLayout(this);
+        epTop.setOrientation(LinearLayout.HORIZONTAL);
+        exportStatusText = makeText(I18n.t(this, "export_ready"), 12, C_MUTED, uiRegular);
+        exportStatusText.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        exportPctLabel = makeText("0%", 12, C_GREEN, uiBold);
+        epTop.addView(exportStatusText);
+        epTop.addView(exportPctLabel);
+        exProgCard.addView(epTop);
 
-        btnExportMp4 = makePillBtn("🎬 ذخیره ویدیو با زیرنویس در گالری (MP4)", C_GREEN, Color.WHITE, 0);
+        exportBarTrack = new FrameLayout(this);
+        exportBarTrack.setBackground(roundRect(C_TRACK, 0, 0, 6));
+        LinearLayout.LayoutParams ebtLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+        ebtLp.topMargin = dp(8);
+        exportBarTrack.setLayoutParams(ebtLp);
+
+        exportBarFill = new View(this);
+        exportBarFill.setBackground(roundRect(C_GREEN, 0, 0, 6));
+        exportBarFill.setLayoutParams(new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
+        exportBarTrack.addView(exportBarFill);
+        exportBarTrack.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> updateCustomBar(exportBarTrack, exportBarFill, currentExportPct));
+        exProgCard.addView(exportBarTrack);
+        col.addView(exProgCard);
+
+        btnExportMp4 = makePillBtn(I18n.t(this, "export_mp4"), C_GREEN, Color.WHITE, 0);
         LinearLayout.LayoutParams exLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
         exLp.bottomMargin = dp(10);
@@ -621,12 +809,12 @@ public class MainActivity extends Activity {
         LinearLayout srtRow = new LinearLayout(this);
         srtRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
         srLp.bottomMargin = dp(14);
         srtRow.setLayoutParams(srLp);
 
-        TextView btnCopy = makePillBtn("📋 کپی SRT", C_CARD, C_TEXT, C_BORDER);
-        TextView btnShare = makePillBtn("📤 اشتراک SRT", C_CARD, C_TEXT, C_BORDER);
+        TextView btnCopy = makePillBtn(I18n.t(this, "copy_srt"), C_CARD, C_TEXT, C_BORDER);
+        TextView btnShare = makePillBtn(I18n.t(this, "share_srt"), C_CARD, C_TEXT, C_BORDER);
         LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         half.setMargins(dp(4), 0, dp(4), 0);
         btnCopy.setLayoutParams(half);
@@ -637,29 +825,12 @@ public class MainActivity extends Activity {
         srtRow.addView(btnShare);
         col.addView(srtRow);
 
-        LinearLayout qCard = new LinearLayout(this);
-        qCard.setOrientation(LinearLayout.VERTICAL);
-        qCard.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 16));
-        qCard.setPadding(dp(14), dp(12), dp(14), dp(12));
-
-        quotaInfoText = makeText("", 12, C_TEXT, uiRegular);
-        quotaInfoText.setPadding(0, 0, 0, dp(8));
-        qCard.addView(quotaInfoText);
-
-        LinearLayout twoBtns = new LinearLayout(this);
-        twoBtns.setOrientation(LinearLayout.HORIZONTAL);
-        TextView btnUiL = makePillBtn("🌐 " + I18n.t(this, "ui_lang_title"), C_CARD, C_TEXT, C_BORDER);
-        TextView btnAsrL = makePillBtn("🎙 " + I18n.t(this, "models_title"), C_GOLD, C_BG, 0);
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        hlp.setMargins(dp(3), 0, dp(3), 0);
-        btnUiL.setLayoutParams(hlp);
-        btnAsrL.setLayoutParams(hlp);
-        btnUiL.setOnClickListener(v -> showUiLanguageDialog());
-        btnAsrL.setOnClickListener(v -> showSpeechLanguageDialog());
-        twoBtns.addView(btnUiL);
-        twoBtns.addView(btnAsrL);
-        qCard.addView(twoBtns);
-        col.addView(qCard);
+        // Compact Footer Info Card
+        quotaInfoText = makeText("", 11, C_MUTED, uiRegular);
+        quotaInfoText.setGravity(Gravity.CENTER);
+        quotaInfoText.setPadding(dp(12), dp(10), dp(12), dp(10));
+        quotaInfoText.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 12));
+        col.addView(quotaInfoText);
 
         sv.addView(col);
         return sv;
@@ -684,8 +855,8 @@ public class MainActivity extends Activity {
 
     private void updateVideoStageSize() {
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        int maxW = dm.widthPixels - dp(expandedPreview ? 16 : 24);
-        int maxH = Math.round(dm.heightPixels * (expandedPreview ? 0.72f : 0.39f));
+        int maxW = dm.widthPixels - dp(expandedPreview ? 16 : 28);
+        int maxH = Math.round(dm.heightPixels * (expandedPreview ? 0.72f : 0.36f));
 
         float ar = (float) Math.max(1, srcVideoW) / Math.max(1, srcVideoH);
         int fitH = maxH;
@@ -695,50 +866,60 @@ public class MainActivity extends Activity {
             fitH = Math.round(fitW / ar);
         }
         LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) videoStage.getLayoutParams();
-        lp.width = Math.max(dp(120), fitW);
-        lp.height = Math.max(dp(140), fitH);
+        lp.width = selectedVideoUri == null ? Math.min(maxW, dp(220)) : Math.max(dp(120), fitW);
+        lp.height = Math.max(dp(150), fitH);
         videoStage.setLayoutParams(lp);
-        tabContent.setVisibility(expandedPreview ? View.GONE : View.VISIBLE);
+
+        if (emptyStageOverlay != null) {
+            emptyStageOverlay.setVisibility(selectedVideoUri == null ? View.VISIBLE : View.GONE);
+        }
         if (expandBtn != null) {
+            expandBtn.setVisibility(selectedVideoUri == null ? View.GONE : View.VISIBLE);
             expandBtn.setText(expandedPreview ? "✕" : "⛶");
             expandBtn.setTextColor(expandedPreview ? C_BG : C_TEXT);
-            expandBtn.setBackground(roundRect(expandedPreview ? C_GOLD : C_CARD, C_BORDER, 1, 10));
+            expandBtn.setBackground(roundRect(
+                    expandedPreview ? C_GOLD : Color.argb(170, 18, 18, 24), C_BORDER, 1, 10));
         }
+        tabContent.setVisibility(expandedPreview ? View.GONE : View.VISIBLE);
     }
 
     private void styleTabBtn(TextView tv, boolean active) {
         tv.setTextColor(active ? C_BG : C_MUTED);
-        tv.setBackground(roundRect(active ? C_GOLD : Color.TRANSPARENT, 0, 0, 11));
+        tv.setBackground(roundRect(active ? C_GOLD : Color.TRANSPARENT, 0, 0, 10));
+    }
+
+    private void styleSeekBar(SeekBar sb) {
+        sb.setProgressTintList(ColorStateList.valueOf(C_GOLD));
+        sb.setThumbTintList(ColorStateList.valueOf(C_TEXT));
+        sb.setProgressBackgroundTintList(ColorStateList.valueOf(C_TRACK));
     }
 
     private void refreshAllVisualStates() {
         style.watermark = false;
         ModelCatalog.LangPack activeLp = ModelCatalog.findByCode(ModelCatalog.getSelectedLang(this));
-        badgeText.setText("🎙 " + activeLp.flag + " " + activeLp.langCode.toUpperCase(Locale.US));
-        badgeText.setTextColor(C_BG);
-        badgeText.setBackground(roundRect(C_GOLD, 0, 0, 14));
-        quotaInfoText.setText(I18n.t(this, "badge_free") + " • " + activeLp.displayLabel());
+        langPillBtn.setText(activeLp.flag + " " + activeLp.nativeName + "  ▾");
+        quotaInfoText.setText(I18n.t(this, "badge_free") + "  •  " + activeLp.displayLabel());
 
         if (style.syncWordReveal) {
-            btnSyncToggle.setText("✅ نمایش دقیق هم‌زمان با صدا (کلمه زودتر ظاهر نمی‌شه)");
+            btnSyncToggle.setText("●  " + I18n.t(this, "sync_on"));
             btnSyncToggle.setTextColor(C_BG);
-            btnSyncToggle.setBackground(roundRect(C_BLUE, C_BLUE, 1, 12));
+            btnSyncToggle.setBackground(roundRect(C_BLUE, 0, 0, 12));
         } else {
-            btnSyncToggle.setText("⬜ نمایش یکجای کل خط (کلیک برای حالت هم‌زمان با صدا)");
+            btnSyncToggle.setText("○  " + I18n.t(this, "sync_off"));
             btnSyncToggle.setTextColor(C_TEXT);
             btnSyncToggle.setBackground(roundRect(C_CARD, C_BORDER, 1, 12));
         }
 
         for (Map.Entry<StyleConfig.CaptionPreset, View> e : presetCards.entrySet()) {
             boolean sel = (e.getKey() == style.preset);
-            e.getValue().setBackground(roundRect(sel ? Color.parseColor("#282414") : C_SURFACE,
-                    sel ? C_GOLD : C_BORDER, sel ? 2 : 1, 12));
+            e.getValue().setBackground(roundRect(sel ? C_CARD_HI : C_SURFACE,
+                    sel ? C_GOLD : C_BORDER, sel ? 2 : 1, 14));
         }
         for (Map.Entry<StyleConfig.FontChoice, TextView> e : fontCards.entrySet()) {
             boolean sel = (e.getKey() == style.font);
             e.getValue().setTextColor(sel ? C_BG : C_TEXT);
             e.getValue().setBackground(roundRect(sel ? C_GOLD : C_SURFACE,
-                    sel ? C_GOLD : C_BORDER, 1, 12));
+                    sel ? C_GOLD : C_BORDER, 1, 14));
         }
         for (Map.Entry<StyleConfig.QualityMode, TextView> e : qualChips.entrySet()) {
             boolean sel = (e.getKey() == style.quality);
@@ -764,6 +945,7 @@ public class MainActivity extends Activity {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("video/*");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(i, REQ_PICK_VIDEO);
     }
 
@@ -771,38 +953,64 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_PICK_VIDEO && resultCode == RESULT_OK && data != null) {
-            selectedVideoUri = data.getData();
+            Uri uri = data.getData();
+            if (uri == null) return;
+            try {
+                final int takeFlags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+                getContentResolver().takePersistableUriPermission(
+                        uri, takeFlags != 0 ? takeFlags : Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {
+            }
+
+            if (isTranscribing) cancelAsrFlag.set(true);
+            selectedVideoUri = uri;
+            savedPlayPosMs = 0;
             lines.clear();
-            videoView.setVideoURI(selectedVideoUri);
-            videoView.setOnPreparedListener(mp -> {
-                videoDurationSec = mp.getDuration() / 1000.0;
-                if (mp.getVideoWidth() > 0 && mp.getVideoHeight() > 0) {
-                    srcVideoW = mp.getVideoWidth();
-                    srcVideoH = mp.getVideoHeight();
-                    updateVideoStageSize();
-                }
-                videoSeek.setMax(mp.getDuration());
-                videoView.seekTo(120);
-                statusBanner.setText(String.format(Locale.US, "%s (%.0fs)", I18n.t(this, "generate"), videoDurationSec));
-            });
+            attachVideoUri(uri, 120);
             renderLinesList();
             switchTab(0);
+            persistSessionAsync();
         }
+    }
+
+    private void attachVideoUri(Uri uri, int seekMs) {
+        videoView.setVideoURI(uri);
+        videoView.setOnPreparedListener(mp -> {
+            videoDurationSec = mp.getDuration() / 1000.0;
+            if (mp.getVideoWidth() > 0 && mp.getVideoHeight() > 0) {
+                srcVideoW = mp.getVideoWidth();
+                srcVideoH = mp.getVideoHeight();
+            }
+            updateVideoStageSize();
+            videoSeek.setMax(Math.max(1, mp.getDuration()));
+            int target = Math.min(Math.max(120, seekMs), Math.max(120, mp.getDuration() - 100));
+            videoView.seekTo(target);
+            persistSessionAsync();
+        });
+        updateVideoStageSize();
     }
 
     private void startTranscription() {
         if (selectedVideoUri == null) {
-            Toast.makeText(this, I18n.t(this, "pick_video"), Toast.LENGTH_SHORT).show();
+            pickVideo();
             return;
         }
+        if (isTranscribing) return;
+
         ModelCatalog.LangPack lp = ModelCatalog.findByCode(ModelCatalog.getSelectedLang(this));
         if (!ModelCatalog.isAvailableOffline(this, lp)) {
             showSpeechLanguageDialog();
             Toast.makeText(this, I18n.t(this, "download") + ": " + lp.nativeName + " (~" + lp.sizeMb + " MB)", Toast.LENGTH_LONG).show();
             return;
         }
+
+        isTranscribing = true;
+        cancelAsrFlag = new AtomicBoolean(false);
         btnRunAsr.setEnabled(false);
-        statusBanner.setText(I18n.t(this, "status_loading") + " (" + lp.flag + " " + lp.langCode + ")");
+        btnRunAsr.setAlpha(0.55f);
+        setAsrProgress(3, I18n.t(this, "status_loading") + " (" + lp.flag + " " + lp.nativeName + ")");
+
+        final Uri vUri = selectedVideoUri;
 
         new Thread(() -> {
             try {
@@ -815,6 +1023,8 @@ public class MainActivity extends Activity {
                     File gzFile = ModelCatalog.getModelFile(this, lp);
                     modelOut = ensureDecompressedFile(gzFile, new File(getFilesDir(), baseName));
                 }
+                if (cancelAsrFlag.get()) throw new InterruptedException("Cancelled");
+
                 if (nativeHandle == 0 || !lp.fileName.equals(loadedModelFileName)) {
                     if (nativeHandle != 0) {
                         TinyAsrNative.nativeFree(nativeHandle);
@@ -824,56 +1034,133 @@ public class MainActivity extends Activity {
                     if (nativeHandle == 0) throw new RuntimeException("Model load failed: " + lp.fileName);
                     loadedModelFileName = lp.fileName;
                 }
-                runOnUiThread(() -> statusBanner.setText(I18n.t(this, "status_extracting")));
-                float[] pcm = AudioExtractor.extract16kMonoFloat(this, selectedVideoUri);
-                double audioSec = pcm.length / 16000.0;
-                videoDurationSec = Math.max(videoDurationSec, audioSec);
 
-                long t1 = System.currentTimeMillis();
-                String json = TinyAsrNative.nativeTranscribe(nativeHandle, lp.langCode, pcm);
-                long t2 = System.currentTimeMillis();
+                runOnUiThread(() -> setAsrProgress(8, I18n.t(this, "status_extracting") + "..."));
 
-                JSONArray arr = new JSONArray(json);
-                List<SubtitleLine.WordTiming> rawWords = new ArrayList<>();
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject o = arr.getJSONObject(i);
-                    String w = o.getString("text").trim();
-                    if (w.isEmpty()) continue;
-                    double s = o.getDouble("start");
-                    double e = o.getDouble("end");
-                    rawWords.add(new SubtitleLine.WordTiming(w, s, e));
-                }
+                final List<SubtitleLine.WordTiming> rawWords = new ArrayList<>();
+                final long[] totalDecodeMs = {0L};
+                final double[] totalAudioSec = {0.0};
 
-                // Smart pause-aware + Persian-grammar-aware phrase grouping!
+                // Single-pass RAM streaming in 60s chunks: fast extraction + instant partial captions!
+                double measuredDur = AudioExtractor.stream16kMonoChunks(
+                        this, vUri, 60.0, cancelAsrFlag,
+                        new AudioExtractor.ChunkListener() {
+                            @Override
+                            public void onExtractProgress(int percent, double currentSec, double totalSec) {
+                                int mappedPct = 8 + Math.round(percent * 0.42f);
+                                String lbl = String.format(Locale.US, "%s  %s / %s",
+                                        I18n.t(MainActivity.this, "status_extracting"),
+                                        SubtitleLine.fmtShort(currentSec),
+                                        SubtitleLine.fmtShort(totalSec));
+                                runOnUiThread(() -> setAsrProgress(mappedPct, lbl));
+                            }
+
+                            @Override
+                            public void onChunkReady(float[] pcm16k, double chunkStartSec, double chunkEndSec, double totalDurSec) throws Exception {
+                                if (cancelAsrFlag.get()) throw new InterruptedException("Cancelled");
+                                if (pcm16k.length == 0) return;
+
+                                totalAudioSec[0] += pcm16k.length / 16000.0;
+                                double frac = totalDurSec > 0.1 ? Math.min(1.0, chunkEndSec / totalDurSec) : 0.9;
+                                int trPct = Math.min(98, 50 + (int) Math.round(frac * 48.0));
+                                String lbl = String.format(Locale.US, "%s  %s–%s",
+                                        I18n.t(MainActivity.this, "status_transcribing"),
+                                        SubtitleLine.fmtShort(chunkStartSec),
+                                        SubtitleLine.fmtShort(chunkEndSec));
+                                runOnUiThread(() -> setAsrProgress(trPct, lbl));
+
+                                long t1 = System.currentTimeMillis();
+                                String json = TinyAsrNative.nativeTranscribe(nativeHandle, lp.langCode, pcm16k);
+                                totalDecodeMs[0] += (System.currentTimeMillis() - t1);
+
+                                JSONArray arr = new JSONArray(json);
+                                for (int i = 0; i < arr.length(); i++) {
+                                    JSONObject o = arr.getJSONObject(i);
+                                    String w = o.getString("text").trim();
+                                    if (w.isEmpty()) continue;
+                                    double s = o.getDouble("start") + chunkStartSec;
+                                    double e = o.getDouble("end") + chunkStartSec;
+                                    rawWords.add(new SubtitleLine.WordTiming(w, s, e));
+                                }
+
+                                List<SubtitleLine> partialLines = SmartSegmenter.segment(rawWords);
+                                runOnUiThread(() -> {
+                                    lines = partialLines;
+                                    renderLinesList();
+                                });
+                            }
+                        }
+                );
+
+                videoDurationSec = Math.max(videoDurationSec, measuredDur);
                 List<SubtitleLine> smartLines = SmartSegmenter.segment(rawWords);
+                double decodeSec = totalDecodeMs[0] / 1000.0;
+                double speed = decodeSec > 0 ? totalAudioSec[0] / decodeSec : 0;
 
-                double decodeSec = (t2 - t1) / 1000.0;
-                double speed = decodeSec > 0 ? audioSec / decodeSec : 0;
                 runOnUiThread(() -> {
                     lines = smartLines;
                     renderLinesList();
-                    statusBanner.setText(String.format(Locale.US,
-                            "تموم شد! %d جمله هوشمند در %.2f ثانیه (%.0fx سریع‌تر)", lines.size(), decodeSec, speed));
+                    setAsrProgress(100, String.format(Locale.US,
+                            "✓ %d جمله (%.1fs • %.0fx)", lines.size(), decodeSec, speed));
+                    isTranscribing = false;
                     btnRunAsr.setEnabled(true);
+                    btnRunAsr.setAlpha(1f);
+                    persistSessionAsync();
+                    handler.postDelayed(() -> {
+                        if (!isTranscribing) asrProgressCard.setVisibility(View.GONE);
+                    }, 2200);
                     videoView.seekTo(0);
                     videoView.start();
                 });
+            } catch (InterruptedException cancelled) {
+                runOnUiThread(() -> {
+                    isTranscribing = false;
+                    btnRunAsr.setEnabled(true);
+                    btnRunAsr.setAlpha(1f);
+                    asrProgressCard.setVisibility(View.GONE);
+                });
             } catch (Exception ex) {
                 runOnUiThread(() -> {
-                    statusBanner.setText("خطا: " + ex.getMessage());
+                    isTranscribing = false;
                     btnRunAsr.setEnabled(true);
+                    btnRunAsr.setAlpha(1f);
+                    asrProgressCard.setVisibility(View.GONE);
+                    Toast.makeText(this, "Error: " + ex.getMessage(), Toast.LENGTH_LONG).show();
                 });
             }
         }).start();
     }
 
+    private void highlightActiveLine(double sec) {
+        if (lines.isEmpty() || lineCardViews.size() != lines.size()) return;
+        int found = -1;
+        for (int i = 0; i < lines.size(); i++) {
+            SubtitleLine l = lines.get(i);
+            if (sec >= l.start && sec <= l.end) {
+                found = i;
+                break;
+            }
+        }
+        if (found == lastHighlightedLine) return;
+        if (lastHighlightedLine >= 0 && lastHighlightedLine < lineCardViews.size()) {
+            lineCardViews.get(lastHighlightedLine).setBackground(roundRect(C_SURFACE, C_BORDER, 1, 14));
+        }
+        if (found >= 0 && found < lineCardViews.size()) {
+            lineCardViews.get(found).setBackground(roundRect(C_CARD_HI, C_GOLD, 1, 14));
+        }
+        lastHighlightedLine = found;
+    }
+
     private void renderLinesList() {
         linesContainer.removeAllViews();
+        lineCardViews.clear();
+        lastHighlightedLine = -1;
+
         if (lines.isEmpty()) {
-            TextView empty = makeText("۱. ویدیو رو انتخاب کن\n۲. «ساخت زیرنویس هوشمند» رو بزن\n۳. از ۲۲ طرح کپ‌کات و ۲۶ فونت فارسی انتخاب کن!", 13, C_MUTED, uiRegular);
+            TextView empty = makeText(I18n.t(this, "empty_lines"), 13, C_MUTED, uiRegular);
             empty.setGravity(Gravity.CENTER);
             empty.setLineSpacing(dp(6), 1f);
-            empty.setPadding(dp(16), dp(24), dp(16), dp(16));
+            empty.setPadding(dp(20), dp(34), dp(20), dp(20));
             linesContainer.addView(empty);
             return;
         }
@@ -882,27 +1169,42 @@ public class MainActivity extends Activity {
             SubtitleLine l = lines.get(i);
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 13));
-            card.setPadding(dp(12), dp(9), dp(12), dp(9));
+            card.setBackground(roundRect(C_SURFACE, C_BORDER, 1, 14));
+            card.setPadding(dp(14), dp(10), dp(14), dp(10));
             LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cLp.bottomMargin = dp(7);
+            cLp.bottomMargin = dp(8);
             card.setLayoutParams(cLp);
 
             LinearLayout topRow = new LinearLayout(this);
             topRow.setOrientation(LinearLayout.HORIZONTAL);
-            TextView timePill = makeText(SubtitleLine.fmtShort(l.start) + "  ←  " + SubtitleLine.fmtShort(l.end), 11, C_GOLD, uiBold);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView timePill = makeText(
+                    SubtitleLine.fmtShort(l.start) + " – " + SubtitleLine.fmtShort(l.end),
+                    11, C_GOLD, uiBold);
             timePill.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView editHint = makeText("ویرایش ✎", 11, C_BLUE, uiRegular);
             topRow.addView(timePill);
-            topRow.addView(editHint);
+
+            TextView editBtn = makeText(I18n.t(this, "edit"), 11, C_BLUE, uiBold);
+            editBtn.setPadding(dp(10), dp(3), dp(10), dp(3));
+            editBtn.setBackground(roundRect(C_CARD, C_BORDER, 1, 8));
+            editBtn.setOnClickListener(v -> showEditLineDialog(idx));
+            topRow.addView(editBtn);
             card.addView(topRow);
 
             TextView txt = makeText(l.text, 14, C_TEXT, uiBold);
-            txt.setPadding(0, dp(3), 0, 0);
+            txt.setPadding(0, dp(5), 0, 0);
             card.addView(txt);
 
-            card.setOnClickListener(v -> showEditLineDialog(idx));
+            card.setOnClickListener(v -> {
+                if (selectedVideoUri != null) {
+                    int ms = (int) Math.max(0, l.start * 1000.0);
+                    videoView.seekTo(ms);
+                    savedPlayPosMs = ms;
+                }
+            });
+            lineCardViews.add(card);
             linesContainer.addView(card);
         }
     }
@@ -911,7 +1213,7 @@ public class MainActivity extends Activity {
         SubtitleLine l = lines.get(idx);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(12), dp(20), dp(6));
+        box.setPadding(dp(20), dp(14), dp(20), dp(8));
 
         EditText et = new EditText(this);
         et.setText(l.text);
@@ -919,12 +1221,13 @@ public class MainActivity extends Activity {
         box.addView(et);
 
         new AlertDialog.Builder(this)
-                .setTitle("ویرایش جمله " + (idx + 1))
+                .setTitle(I18n.t(this, "edit") + " #" + (idx + 1))
                 .setView(box)
                 .setPositiveButton("ذخیره", (d, w) -> {
                     l.text = et.getText().toString().trim();
                     l.rebuildEstimatedWords();
                     renderLinesList();
+                    persistSessionAsync();
                 })
                 .setNeutralButton("تقسیم خط", (d, w) -> {
                     String[] parts = et.getText().toString().trim().split("\\s+");
@@ -944,6 +1247,7 @@ public class MainActivity extends Activity {
                         second.rebuildEstimatedWords();
                         lines.add(idx + 1, second);
                         renderLinesList();
+                        persistSessionAsync();
                     }
                 })
                 .setNegativeButton("ادغام با بعدی", (d, w) -> {
@@ -954,6 +1258,7 @@ public class MainActivity extends Activity {
                         l.words.addAll(next.words);
                         lines.remove(idx + 1);
                         renderLinesList();
+                        persistSessionAsync();
                     }
                 })
                 .show();
@@ -961,13 +1266,13 @@ public class MainActivity extends Activity {
 
     private void startExportMp4() {
         if (selectedVideoUri == null || lines.isEmpty()) {
-            Toast.makeText(this, "اول ویدیو رو انتخاب و زیرنویس بساز", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.t(this, "empty_lines"), Toast.LENGTH_SHORT).show();
             return;
         }
         if (videoView.isPlaying()) videoView.pause();
         btnExportMp4.setEnabled(false);
-        exportProgress.setProgress(2);
-        exportStatusText.setText("GPU rendering...");
+        btnExportMp4.setAlpha(0.55f);
+        setExportProgress(2, "GPU rendering...");
         style.watermark = false;
 
         new Thread(() -> {
@@ -975,30 +1280,62 @@ public class MainActivity extends Activity {
                 long t0 = System.currentTimeMillis();
                 String saved = VideoExporter.exportMp4WithSubtitles(
                         this, selectedVideoUri, lines, style, currentSubFont(), videoDurationSec,
-                        (pct, label) -> runOnUiThread(() -> {
-                            exportProgress.setProgress(pct);
-                            exportStatusText.setText(label);
-                            statusBanner.setText(label);
-                        })
+                        (pct, label) -> runOnUiThread(() -> setExportProgress(pct, label))
                 );
                 double sec = (System.currentTimeMillis() - t0) / 1000.0;
                 runOnUiThread(() -> {
                     refreshAllVisualStates();
                     btnExportMp4.setEnabled(true);
-                    exportProgress.setProgress(100);
-                    String msg = String.format(Locale.US, "Done in %.1fs ✅ %s", sec, saved);
-                    exportStatusText.setText(msg);
-                    statusBanner.setText(msg);
-                    Toast.makeText(this, "Saved MP4 to Gallery! 🎬✅", Toast.LENGTH_LONG).show();
+                    btnExportMp4.setAlpha(1f);
+                    setExportProgress(100, String.format(Locale.US, "✓ %.1fs • %s", sec, saved));
+                    Toast.makeText(this, "Saved MP4 to Gallery! ✅", Toast.LENGTH_LONG).show();
                 });
             } catch (Exception ex) {
                 runOnUiThread(() -> {
                     btnExportMp4.setEnabled(true);
-                    exportStatusText.setText("Export error: " + ex.getMessage());
-                    statusBanner.setText("Export error: " + ex.getMessage());
+                    btnExportMp4.setAlpha(1f);
+                    setExportProgress(0, "Export error: " + ex.getMessage());
                 });
             }
         }).start();
+    }
+
+    private void showUnifiedLanguageSheet() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(14), dp(16), dp(14));
+        box.setBackgroundColor(C_SURFACE);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(I18n.t(this, "models_title") + " & " + I18n.t(this, "ui_lang_title"))
+                .setView(box)
+                .setNegativeButton("OK", null)
+                .create();
+
+        ModelCatalog.LangPack curLp = ModelCatalog.findByCode(ModelCatalog.getSelectedLang(this));
+        TextView btnSpeech = makePillBtn(
+                I18n.t(this, "models_title") + ":  " + curLp.flag + " " + curLp.nativeName,
+                C_GOLD, C_BG, 0);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        sLp.bottomMargin = dp(10);
+        btnSpeech.setLayoutParams(sLp);
+        btnSpeech.setOnClickListener(v -> {
+            dialog.dismiss();
+            showSpeechLanguageDialog();
+        });
+        box.addView(btnSpeech);
+
+        TextView btnUi = makePillBtn(
+                I18n.t(this, "ui_lang_title") + ":  " + I18n.getUiLang(this).toUpperCase(Locale.US),
+                C_CARD, C_TEXT, C_BORDER);
+        btnUi.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        btnUi.setOnClickListener(v -> {
+            dialog.dismiss();
+            showUiLanguageDialog();
+        });
+        box.addView(btnUi);
+
+        dialog.show();
     }
 
     private void showUiLanguageDialog() {
@@ -1008,7 +1345,7 @@ public class MainActivity extends Activity {
         box.setBackgroundColor(C_SURFACE);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("🌐 " + I18n.t(this, "ui_lang_title"))
+                .setTitle(I18n.t(this, "ui_lang_title"))
                 .setView(box)
                 .setNegativeButton("OK", null)
                 .create();
@@ -1020,11 +1357,12 @@ public class MainActivity extends Activity {
             TextView btn = makePillBtn(I18n.SUPPORTED_LABELS[i] + (active ? "  ✓" : ""),
                     active ? C_GOLD : C_CARD, active ? C_BG : C_TEXT, active ? 0 : C_BORDER);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-            lp.bottomMargin = dp(7);
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+            lp.bottomMargin = dp(8);
             btn.setLayoutParams(lp);
             btn.setOnClickListener(v -> {
                 I18n.setUiLang(this, code);
+                persistSessionAsync();
                 dialog.dismiss();
                 recreate();
             });
@@ -1042,7 +1380,7 @@ public class MainActivity extends Activity {
         sv.addView(box);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("🎙 " + I18n.t(this, "models_title"))
+                .setTitle(I18n.t(this, "models_title"))
                 .setView(sv)
                 .setNegativeButton("OK", null)
                 .create();
@@ -1056,8 +1394,8 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(10), dp(8), dp(10), dp(8));
-            row.setBackground(roundRect(active ? Color.parseColor("#2A2411") : C_CARD,
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(roundRect(active ? C_CARD_HI : C_CARD,
                     active ? C_GOLD : C_BORDER, active ? 2 : 1, 12));
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1069,12 +1407,12 @@ public class MainActivity extends Activity {
             row.addView(label);
 
             final TextView actionBtn = makePillBtn(
-                    active ? "✓ Active" : (ready ? I18n.t(this, "installed") : ("⬇ " + lp.sizeMb + " MB")),
-                    active ? C_GOLD : (ready ? Color.parseColor("#132A2E") : C_CARD),
+                    active ? "✓" : (ready ? I18n.t(this, "installed") : ("⬇ " + lp.sizeMb + " MB")),
+                    active ? C_GOLD : (ready ? Color.parseColor("#132A2E") : C_SURFACE),
                     active ? C_BG : (ready ? C_BLUE : C_TEXT),
                     active ? 0 : C_BORDER);
             actionBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            actionBtn.setPadding(dp(8), dp(5), dp(8), dp(5));
+            actionBtn.setPadding(dp(10), dp(5), dp(10), dp(5));
             row.addView(actionBtn);
 
             View.OnClickListener pickOrDownload = v -> {
@@ -1096,7 +1434,7 @@ public class MainActivity extends Activity {
                             runOnUiThread(() -> {
                                 ModelCatalog.setSelectedLang(MainActivity.this, lp.langCode);
                                 refreshAllVisualStates();
-                                Toast.makeText(MainActivity.this, lp.flag + " " + lp.nativeName + " — " + I18n.t(MainActivity.this, "installed") + " ✅", Toast.LENGTH_LONG).show();
+                                Toast.makeText(MainActivity.this, lp.flag + " " + lp.nativeName + " ✅", Toast.LENGTH_LONG).show();
                                 dialog.dismiss();
                             });
                         }
@@ -1122,14 +1460,11 @@ public class MainActivity extends Activity {
     private void showAboutDialog() {
         new AlertDialog.Builder(this)
                 .setTitle(I18n.t(this, "about_title"))
-                .setMessage("Version 1.0-global (Free & Unlimited • Open Source GPL-3.0)\n"
-                        + "• 22 CapCut-style animated caption presets\n"
-                        + "• 26 real Persian & modern fonts\n"
-                        + "• Pre-bundled: Persian (fa) + English/Spanish/Italian/Portuguese\n"
-                        + "• Download 50+ additional languages on demand (100% offline after download)\n"
-                        + "• GPU-accelerated MP4 export & SRT sharing\n\n"
-                        + "Powered by TelegramMessenger/TinyASR (GPL-3.0) & Silero VAD (MIT).\n"
-                        + "huggingface.co/TelegramMessenger/TinyASR")
+                .setMessage("Version 1.4-global (Free & Unlimited • Open Source GPL-3.0)\n"
+                        + "• Fast single-pass RAM audio extraction + live progress\n"
+                        + "• Automatic session restore across app switches\n"
+                        + "• 22 CapCut-style animated caption presets & 26 fonts\n"
+                        + "• 50+ offline languages powered by TinyASR (GPL-3.0) & Silero VAD (MIT)")
                 .setPositiveButton("OK", null)
                 .show();
     }
@@ -1149,7 +1484,7 @@ public class MainActivity extends Activity {
         if (lines.isEmpty()) return;
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         cm.setPrimaryClip(ClipData.newPlainText("BabaRamin SRT", buildSrtString()));
-        Toast.makeText(this, "زیرنویس SRT کپی شد ✅", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "SRT کپی شد ✅", Toast.LENGTH_SHORT).show();
     }
 
     private void shareSrt() {
@@ -1157,7 +1492,7 @@ public class MainActivity extends Activity {
         Intent i = new Intent(Intent.ACTION_SEND);
         i.setType("text/plain");
         i.putExtra(Intent.EXTRA_TEXT, buildSrtString());
-        startActivity(Intent.createChooser(i, "اشتراک‌گذاری زیرنویس SRT"));
+        startActivity(Intent.createChooser(i, I18n.t(this, "share_srt")));
     }
 
     private File ensureAsset(String assetName, String outName) throws Exception {
@@ -1202,17 +1537,17 @@ public class MainActivity extends Activity {
 
     private TextView makeSectionLabel(String txt) {
         TextView tv = makeText(txt, 11, C_MUTED, uiBold);
-        tv.setPadding(0, dp(8), 0, dp(6));
+        tv.setPadding(dp(2), dp(6), dp(2), dp(8));
         return tv;
     }
 
     private TextView makeTabBtn(String txt, int idx) {
-        TextView tv = makeText(txt, 11, C_MUTED, uiBold);
+        TextView tv = makeText(txt, 12, C_MUTED, uiBold);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
-        tv.setPadding(dp(4), dp(9), dp(4), dp(9));
+        tv.setPadding(dp(4), dp(10), dp(4), dp(10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(3), 0, dp(3), 0);
+        lp.setMargins(dp(2), 0, dp(2), 0);
         tv.setLayoutParams(lp);
         tv.setOnClickListener(v -> switchTab(idx));
         return tv;
@@ -1221,7 +1556,7 @@ public class MainActivity extends Activity {
     private TextView makePillBtn(String txt, int bg, int fg, int stroke) {
         TextView tv = makeText(txt, 12, fg, uiBold);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(dp(10), dp(8), dp(10), dp(8));
+        tv.setPadding(dp(12), dp(10), dp(12), dp(10));
         tv.setBackground(roundRect(bg, stroke, stroke != 0 ? 1 : 0, 12));
         return tv;
     }
@@ -1231,6 +1566,13 @@ public class MainActivity extends Activity {
         d.setColor(fill);
         d.setCornerRadius(dp(radiusDp));
         if (strokeDp > 0 && stroke != 0) d.setStroke(dp(strokeDp), stroke);
+        return d;
+    }
+
+    private GradientDrawable circleBg(int fill) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(fill);
         return d;
     }
 
@@ -1245,6 +1587,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        cancelAsrFlag.set(true);
         handler.removeCallbacks(ticker);
         if (nativeHandle != 0) {
             TinyAsrNative.nativeFree(nativeHandle);
